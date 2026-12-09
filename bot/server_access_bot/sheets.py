@@ -56,6 +56,7 @@ SERVER_LABELS = {
     "brain_lab": "Новый сервер (BrainLab) -- x4 A100 80гб",
     "vv_h200": "H200 (VB) - x8 H200 140гб",
     "2_a100_brain": "2 × A100 (BrainLab) -- x2 A100 80гб, только сеть МФТИ",
+    "brainlab_cluster": "Кластер BrainLab (brainlab1–3) -- RTX 4090, x3 RTX 2080 Ti, Slurm",
     "mlsub": "mlsub / Cloud.ru — отдельный сервис через BrainLab",
     "alibaba_ascend": "Alibaba — внешняя ручная выдача",
 }
@@ -64,6 +65,7 @@ REGISTRY_SERVER_LABELS = {
     "brain_lab": "Новый сервер (BrainLab)",
     "vv_h200": "H200",
     "2_a100_brain": "2 × A100 (BrainLab)",
+    "brainlab_cluster": "Кластер BrainLab (brainlab1–3)",
     "yandex": "Яндекс-сервер",
     "mlsub": "mlsub / Cloud.ru",
     "alibaba_ascend": "Alibaba",

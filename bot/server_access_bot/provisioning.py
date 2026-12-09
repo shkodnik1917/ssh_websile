@@ -2,7 +2,7 @@ import re
 import shlex
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from .domain import ProvisionedAccess
 
@@ -20,6 +20,7 @@ HOSTS = frozenset(
         "mlsub",
         "alibaba_ascend",
         "ipavlov",
+        "brainlab_cluster",
     }
 )
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
@@ -38,6 +39,17 @@ IPAVLOV_CONNECTION = "ssh -J {user}@10.0.116.11:30018 {user}@gpu12.ipavlov.mipt.
 # the VV account is the ipavlov one. Values mirror vv_h200 hermes-add-user.
 VV_H200_CONNECTION = "ssh -p 30018 {user}@10.0.116.11"
 VV_H200_GROUP_URL = "https://t.me/+uRqr0U1eF0JlMjYy"
+# brainlab1-3 cluster: key-only login through the head, no passwords. The ssh
+# alias leads to the face-control account, whose key runs exactly one helper
+# (cluster-user, see cluster/playbooks/87-face-control.yml): the bot names a
+# verb and a user and feeds the public keys on stdin.
+CLUSTER_HOST = "brainlab_cluster"
+CLUSTER_STATUS_RE = re.compile(r"^CLUSTER_STATUS=([A-Z]+)$")
+# Helper exit code for accounts the bot must not touch (system, admin).
+CLUSTER_FORBIDDEN_EXIT = 77
+CLUSTER_ACCOUNT_ABSENT = "absent"
+CLUSTER_ACCOUNT_EXISTS = "exists"
+CLUSTER_ACCOUNT_FORBIDDEN = "forbidden"
 IPAVLOV_PASSWORD_RE = re.compile(r"(?m)^PASSWORD:\s*(.+)$")
 PASSWORD_LINE_RE = re.compile(r"(?im)^(\s*пароль:)\s*.*$")
 TIMESTAMP_PREFIX_RE = re.compile(r"^\[[^\]]+\]\s*")
@@ -147,12 +159,91 @@ class SshProvisioner:
             )
         return self._ipavlov_password(completed.stdout)
 
+    def _run_cluster(
+        self,
+        verb: str,
+        username: str,
+        *,
+        public_keys: Sequence[str] = (),
+        timeout: int,
+    ) -> tuple[str, dict[str, str]]:
+        """Call the cluster helper; returns its status word and its fields."""
+        if not USERNAME_RE.fullmatch(username):
+            raise ProvisioningError("invalid provisioning target")
+        if any("\n" in key or "\r" in key for key in public_keys):
+            raise ProvisioningError("invalid public key")
+        command = ["ssh", *SSH_OPTIONS, CLUSTER_HOST, verb, username]
+        completed = None
+        for attempt in range(3):
+            completed = self.run(
+                command,
+                text=True,
+                capture_output=True,
+                timeout=timeout,
+                check=False,
+                input="".join(f"{key}\n" for key in public_keys),
+            )
+            # 255 is the ssh transport; the helper is safe to call again.
+            if completed.returncode != 255:
+                break
+            if attempt < 2:
+                time.sleep(2 * (attempt + 1))
+        if completed.returncode == CLUSTER_FORBIDDEN_EXIT:
+            return "FORBIDDEN", {}
+        if completed.returncode != 0:
+            raise ProvisioningError(
+                f"{CLUSTER_HOST}: "
+                f"{_helper_failure(completed.stderr, completed.returncode)}"
+            )
+        lines = completed.stdout.strip().splitlines()
+        status = CLUSTER_STATUS_RE.fullmatch(lines[0]) if lines else None
+        if status is None:
+            raise ProvisioningError(
+                f"{CLUSTER_HOST}: provisioning helper returned an invalid status"
+            )
+        fields: dict[str, str] = {}
+        for line in lines[1:]:
+            key, separator, value = line.partition(": ")
+            if separator:
+                fields[key] = value
+        return status.group(1), fields
+
+    def cluster_account_state(self, username: str) -> str:
+        """Whether the nick is free, an ordinary account, or off limits."""
+        status, _fields = self._run_cluster("exists", username, timeout=30)
+        states = {
+            "ABSENT": CLUSTER_ACCOUNT_ABSENT,
+            "EXISTS": CLUSTER_ACCOUNT_EXISTS,
+            "FORBIDDEN": CLUSTER_ACCOUNT_FORBIDDEN,
+        }
+        if status not in states:
+            raise ProvisioningError(
+                f"{CLUSTER_HOST}: provisioning helper returned an invalid status"
+            )
+        return states[status]
+
+    def install_keys(
+        self, host: str, username: str, public_keys: Sequence[str]
+    ) -> None:
+        """Add keys to an account that already exists; repeating is harmless."""
+        if host != CLUSTER_HOST:
+            raise ProvisioningError("invalid provisioning target")
+        if not public_keys:
+            return
+        status, _fields = self._run_cluster(
+            "add-key", username, public_keys=public_keys, timeout=60
+        )
+        if status != "EXISTS":
+            raise ProvisioningError(f"{CLUSTER_HOST}: the account refuses keys")
+
     def username_available(self, host: str, username: str) -> bool:
         username_re = self._username_re(host)
         if host not in HOSTS or not username_re.fullmatch(username):
             raise ProvisioningError("invalid provisioning target")
         if host == "mlsub":
             return True
+        if host == CLUSTER_HOST:
+            return self.cluster_account_state(username) == CLUSTER_ACCOUNT_ABSENT
         if host == "ipavlov":
             completed = self._run_ipavlov(["available", username], timeout=30)
             if completed.returncode == 0:
@@ -199,10 +290,33 @@ class SshProvisioner:
         *,
         full_name: str | None = None,
         owner_id: int | None = None,
+        public_keys: Sequence[str] = (),
     ) -> ProvisionedAccess:
         username_re = self._username_re(host)
         if host not in HOSTS or not username_re.fullmatch(username):
             raise ProvisioningError("invalid provisioning target")
+        if host == CLUSTER_HOST:
+            # The helper creates the account only if it is missing; an account
+            # that is already there just gets the keys.
+            status, fields = self._run_cluster(
+                "add", username, public_keys=public_keys, timeout=180
+            )
+            if status == "FORBIDDEN":
+                raise ProvisioningError(
+                    f"{CLUSTER_HOST}: the account is off limits for the bot"
+                )
+            if status not in {"CREATED", "EXISTS"} or not fields.get("Connection"):
+                raise ProvisioningError(
+                    f"{CLUSTER_HOST}: provisioning helper omitted the connection"
+                )
+            return ProvisionedAccess(
+                host=CLUSTER_HOST,
+                username=fields.get("Username", username),
+                password=None,
+                connection=fields["Connection"],
+                group_url="",
+                created=status == "CREATED",
+            )
         if host == "ipavlov":
             if (
                 not full_name

@@ -238,7 +238,7 @@ def test_add_server_button_opens_prefilled_server_form() -> None:
 
     button = menu.keyboard[0][0]
     assert button.web_app is not None
-    assert button.web_app.url.endswith("/server-form.html?server=brain_lab&v=2a100-approval-20261008")
+    assert button.web_app.url.endswith("/server-form.html?server=brain_lab&v=cluster-20261209")
 
 
 def test_server_form_url_prefills_username_and_existing_accesses() -> None:
@@ -250,7 +250,7 @@ def test_server_form_url_prefills_username_and_existing_accesses() -> None:
 
     assert url == (
         "https://shkodnik1917.github.io/ssh_websile/server-form.html?"
-        "server=vv_h200&username=alice&existing=shkodnik_opt%2Cbrain_lab%2Cyandex&v=2a100-approval-20261008"
+        "server=vv_h200&username=alice&existing=shkodnik_opt%2Cbrain_lab%2Cyandex&v=cluster-20261209"
     )
 
 
@@ -417,6 +417,7 @@ def test_main_menu_exposes_profile_catalog_info_and_access_actions() -> None:
     assert labels == [
         ["👤 Мой профиль", "🔐 Мои серверы"],
         ["🖥 Все серверы лаборатории", "➕ Получить доступ"],
+        ["🔑 SSH-ключи"],
         ["📚 Сайт и правила", "📡 Статус серверов"],
         ["📈 Нагрузка за неделю"],
         ["🧠 База знаний MCP", "📂 Доступ к работам"],
@@ -424,10 +425,10 @@ def test_main_menu_exposes_profile_catalog_info_and_access_actions() -> None:
     access_button = MAIN_MENU.keyboard[1][1]
     assert access_button.web_app is not None
     assert access_button.web_app.url == (
-        "https://shkodnik1917.github.io/ssh_websile/server-form.html?v=2a100-approval-20261008"
+        "https://shkodnik1917.github.io/ssh_websile/server-form.html?v=cluster-20261209"
     )
     # MCP is a separate flow: the button opens /mcp, not the server form.
-    assert MAIN_MENU.keyboard[3][0].web_app is None
+    assert MAIN_MENU.keyboard[4][0].web_app is None
 
 
 def test_main_menu_personalizes_access_form_from_saved_account() -> None:
@@ -439,7 +440,7 @@ def test_main_menu_personalizes_access_form_from_saved_account() -> None:
     access_button = menu.keyboard[1][1]
     assert access_button.web_app is not None
     assert access_button.web_app.url.endswith(
-        "?username=alice&existing=brain_lab%2Cshkodnik_opt&v=2a100-approval-20261008"
+        "?username=alice&existing=brain_lab%2Cshkodnik_opt&v=cluster-20261209"
     )
 
 

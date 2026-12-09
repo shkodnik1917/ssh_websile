@@ -2,7 +2,7 @@ import json
 
 from aiogram.types import User
 
-from .domain import Profile, ServerRequest
+from .domain import Profile, ServerRequest, SshKeyUpload
 from .mcp_profile import ROLES
 
 FIELD_LIMITS = {
@@ -44,7 +44,9 @@ def parse_recommender_ids(data: dict) -> tuple[int, ...]:
     return tuple(dict.fromkeys(raw))
 
 
-def parse_web_app_data(user: User, raw_data: str) -> Profile | ServerRequest:
+def parse_web_app_data(
+    user: User, raw_data: str
+) -> Profile | ServerRequest | SshKeyUpload:
     if len(raw_data.encode("utf-8")) > 4096:
         raise WebAppPayloadError(
             "В форме слишком много текста. Сократите ответы и повторите."
@@ -77,6 +79,17 @@ def parse_web_app_data(user: User, raw_data: str) -> Profile | ServerRequest:
             full_name=data["full_name"].strip(),
             recommender=data["recommender"].strip(),
             recommender_ids=parse_recommender_ids(data),
+        )
+    if kind == "ssh_key":
+        # Only the shape is checked here; the key itself is parsed where it is
+        # stored (ssh_keys.parse_public_key), with messages a person can act on.
+        public_key = data.get("public_key")
+        if not isinstance(public_key, str) or not public_key.strip():
+            raise _invalid_payload()
+        return SshKeyUpload(
+            telegram_user_id=user.id,
+            telegram_username=user.username,
+            public_key=public_key,
         )
     if kind != "server_request":
         raise _invalid_payload()

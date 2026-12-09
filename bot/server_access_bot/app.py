@@ -12,6 +12,7 @@ from urllib.parse import urlencode, urlparse
 
 from aiogram import Bot, Dispatcher, F, Router
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.enums import ChatType, ParseMode
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, CommandStart
@@ -53,6 +54,8 @@ from .domain import (
     ProvisionedAccess,
     RegistryMatch,
     ServerRequest,
+    SshKeyUpload,
+    StoredSshKey,
 )
 from .gpu_history import (
     LOAD_HISTORY_BUTTON,
@@ -77,13 +80,24 @@ from .process_control import (
     ProcessControlError,
     signal_gpu_process_action,
 )
-from .provisioning import ProvisioningError, SshProvisioner
+from .provisioning import (
+    CLUSTER_ACCOUNT_EXISTS,
+    CLUSTER_ACCOUNT_FORBIDDEN,
+    CLUSTER_HOST,
+    ProvisioningError,
+    SshProvisioner,
+)
 from .service import (
+    CLUSTER_NICK_FORBIDDEN_TEXT,
+    KEYS_INSTALL_FAILED,
+    KEYS_INSTALLED,
     AccessService,
+    SshKeyResult,
     ValidationError,
     validate,
     validate_profile,
 )
+from .ssh_keys import KEY_TYPE_LABELS
 from .sheets import (
     GoogleSheetsRepository,
     RegistryAmbiguousError,
@@ -110,6 +124,11 @@ LAB_CHAT_LINE = (
 )
 FORM_URL = f"{RULES_URL}/access-form.html"
 SERVER_FORM_URL = f"{RULES_URL}/server-form.html"
+KEYS_FORM_URL = f"{RULES_URL}/keys-form.html"
+SSH_KEYS_BUTTON = "🔑 SSH-ключи"
+# The key list travels to the mini app in the button's URL, so each entry is
+# kept short; the full comment stays in the bot's own messages.
+KEYS_URL_COMMENT_LENGTH = 24
 ASCEND_REMINDER_INTERVAL_SECONDS = 86400
 REQUEST_REMINDER_INTERVAL_SECONDS = 86400
 SHEETS_RECONCILIATION_INTERVAL_SECONDS = 300
@@ -153,12 +172,19 @@ ALIBABA_VPN_NOTE = (
     "если ещё не сделали этого.\n"
     "Без VPN подключиться к Alibaba нельзя."
 )
+CLUSTER_NOTE = (
+    "Вход только по SSH-ключу, пароля нет. Ключ загружается кнопкой "
+    f"«{SSH_KEYS_BUTTON}» в меню.\n"
+    "GPU выдаются только через Slurm: "
+    "<code>srun --gres=gpu:1 --pty bash</code> или <code>sbatch</code>."
+)
 SERVER_NAMES = {
     "shkodnik_opt": "Старый сервер (MIPT)",
     "brain_lab": "Новый сервер (BrainLab)",
     "vv_h200": "H200 (VV)",
     "2_a100_brain": "2 × A100 (BrainLab)",
     "ipavlov": "ipavlov / общий пул",
+    CLUSTER_HOST: "Кластер BrainLab (brainlab1–3)",
 }
 SERVICE_NAMES = {
     "mlsub": "mlsub / Cloud.ru",
@@ -172,6 +198,29 @@ BOT_DEFAULTS = DefaultBotProperties(
     parse_mode=ParseMode.HTML,
     link_preview_is_disabled=True,
 )
+
+
+def telegram_session(proxy_url: str) -> AiohttpSession | None:
+    """A session that reaches Telegram through a proxy; None means directly.
+
+    The proxy gets the host name, not an address (aiogram sets rdns). That is
+    what makes it work where a transparent redirect cannot: the lab's proxy
+    opens api.telegram.org only when asked by name.
+    """
+    proxy_url = proxy_url.strip()
+    if not proxy_url:
+        return None
+    if proxy_url.startswith("socks5h://"):
+        # curl's spelling of "the proxy resolves names", which is always so here.
+        proxy_url = "socks5://" + proxy_url.removeprefix("socks5h://")
+    try:
+        return AiohttpSession(proxy=proxy_url)
+    except ValueError:
+        # The address holds a password: it must not end up in a traceback.
+        raise ValueError(
+            "ACCESS_BOT_TELEGRAM_PROXY must look like "
+            "socks5://login:password@host:port"
+        ) from None
 
 
 class Form(StatesGroup):
@@ -194,14 +243,87 @@ def server_form_url(
         query["username"] = server_username
     if existing_services:
         query["existing"] = ",".join(dict.fromkeys(existing_services))
-    query["v"] = "2a100-approval-20261008"
+    query["v"] = "cluster-20261209"
     return f"{SERVER_FORM_URL}?{urlencode(query)}"
+
+
+def keys_form_url(
+    *,
+    server_username: str | None = None,
+    ssh_keys: Sequence[StoredSshKey] = (),
+    has_cluster_access: bool = False,
+) -> str:
+    """The key page shows what the bot holds: it has no other way to ask."""
+    query: dict[str, str] = {}
+    if server_username:
+        query["username"] = server_username
+    if ssh_keys:
+        query["keys"] = json.dumps(
+            [
+                [
+                    KEY_TYPE_LABELS.get(key.key_type, key.key_type),
+                    key.fingerprint.removeprefix("SHA256:"),
+                    key.comment[:KEYS_URL_COMMENT_LENGTH],
+                    datetime.fromtimestamp(key.added_at, MOSCOW_TIMEZONE)
+                    .date()
+                    .isoformat(),
+                    int(key.installed_at is not None),
+                ]
+                for key in ssh_keys
+            ],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    if has_cluster_access:
+        query["access"] = "1"
+    query["v"] = "keys-20261209"
+    return f"{KEYS_FORM_URL}?{urlencode(query)}"
+
+
+def ssh_key_lines(
+    ssh_keys: Sequence[StoredSshKey], *, has_cluster_access: bool
+) -> list[str]:
+    lines = []
+    for key in ssh_keys:
+        if key.installed_at is not None:
+            state = "на сервере"
+        elif has_cluster_access:
+            state = "ещё не установлен"
+        else:
+            state = "ждёт выдачи доступа"
+        comment = f" {html.escape(key.comment)}" if key.comment else ""
+        lines.append(
+            f"• {KEY_TYPE_LABELS.get(key.key_type, key.key_type)}{comment} "
+            f"<code>{html.escape(key.fingerprint)}</code> — {state}"
+        )
+    return lines
+
+
+def ssh_key_result_text(result: SshKeyResult) -> str:
+    key = result.key
+    head = (
+        "Ключ сохранён" if result.is_new else "Этот ключ уже был загружен"
+    ) + f": {key.label} <code>{html.escape(key.fingerprint)}</code>"
+    if result.state == KEYS_INSTALLED:
+        tail = "Он установлен на кластере, можно подключаться."
+    elif result.state == KEYS_INSTALL_FAILED:
+        tail = (
+            "На кластер он пока не попал: сервер не ответил. Бот повторит "
+            "установку, когда вы откроете «🔐 Мои серверы»."
+        )
+    else:
+        tail = (
+            "Доступа к кластеру у вас пока нет. Ключ установится сам, когда "
+            "заявку одобрят: подайте её через «➕ Получить доступ»."
+        )
+    return f"{head}\n{tail}"
 
 
 def main_menu(
     *,
     server_username: str | None = None,
     existing_services: Sequence[str] = (),
+    ssh_keys: Sequence[StoredSshKey] = (),
 ) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
@@ -217,6 +339,18 @@ def main_menu(
                         url=server_form_url(
                             server_username=server_username,
                             existing_services=existing_services,
+                        )
+                    ),
+                ),
+            ],
+            [
+                KeyboardButton(
+                    text=SSH_KEYS_BUTTON,
+                    web_app=WebAppInfo(
+                        url=keys_form_url(
+                            server_username=server_username,
+                            ssh_keys=ssh_keys,
+                            has_cluster_access=CLUSTER_HOST in existing_services,
                         )
                     ),
                 ),
@@ -809,6 +943,10 @@ def available_servers_text() -> str:
         "<b>2 × A100 (BrainLab)</b>\n"
         "2 × A100 80 GB. Только из сети МФТИ или через VPN МФТИ, "
         "без выхода в интернет.\n\n"
+        "<b>Кластер BrainLab (brainlab1–3)</b>\n"
+        "1 × RTX 4090 24 GB, 3 × RTX 2080 Ti 11 GB. Один вход, GPU выдаются "
+        "через очередь Slurm. Вход только по SSH-ключу: загрузите его кнопкой "
+        f"«{SSH_KEYS_BUTTON}».\n\n"
         "<b>mlsub / Cloud.ru</b>\n"
         "отдельный вычислительный сервис для запуска задач в очереди Cloud.ru. "
         "Для заявки нужен уже выданный доступ к BrainLab. mlsub включается "
@@ -853,6 +991,7 @@ def demo_accesses(
         ),
         "mlsub": "mlsub run --repo <https git> --entry train.py --gpus 1",
         "alibaba_ascend": "",
+        CLUSTER_HOST: f"ssh {username}@93.175.31.112",
     }
     return [
         ProvisionedAccess(
@@ -860,7 +999,7 @@ def demo_accesses(
             username=username,
             password=(
                 None
-                if host in {"mlsub", "alibaba_ascend"}
+                if host in {"mlsub", "alibaba_ascend", CLUSTER_HOST}
                 else "DEMO-PASSWORD"
             ),
             connection=connections[host],
@@ -960,6 +1099,7 @@ def my_info_text(
 def server_dashboard_text(
     accesses: Sequence[ProvisionedAccess],
     registry: RegistryMatch | None = None,
+    ssh_keys: Sequence[StoredSshKey] = (),
 ) -> str:
     by_host = {access.host: access for access in accesses}
     registered = set(registry.servers if registry else ())
@@ -980,7 +1120,13 @@ def server_dashboard_text(
                     "Пароль: ищите в переписке с @shkodnik1917."
                 )
                 continue
-            sections.append(f"○ <b>{html.escape(name)}</b>\nДоступ ещё не добавлен.")
+            section = f"○ <b>{html.escape(name)}</b>\nДоступ ещё не добавлен."
+            if host == CLUSTER_HOST and ssh_keys:
+                section += (
+                    f"\nЗагружено SSH-ключей: {len(ssh_keys)}. Они установятся "
+                    "сами, когда заявку одобрят."
+                )
+            sections.append(section)
             continue
         lines = [
             f"✅ <b>{html.escape(name)}</b>",
@@ -1011,6 +1157,16 @@ def server_dashboard_text(
             lines.append(MIPT_NETWORK_NOTE)
         if access.host == "ipavlov":
             lines.append(IPAVLOV_NOTE.format(user=access.username))
+        if access.host == CLUSTER_HOST:
+            lines.append(CLUSTER_NOTE)
+            if ssh_keys:
+                lines.append("SSH-ключи:")
+                lines.extend(ssh_key_lines(ssh_keys, has_cluster_access=True))
+            else:
+                lines.append(
+                    "⚠️ Ключей пока нет, без ключа войти нельзя. Загрузите "
+                    f"публичный ключ кнопкой «{SSH_KEYS_BUTTON}»."
+                )
         sections.append("\n".join(lines))
     mlsub = by_host.get("mlsub")
     if mlsub is not None:
@@ -1169,8 +1325,13 @@ def build_router(
 
     async def access_form_context(
         telegram_user_id: int,
-    ) -> tuple[str | None, tuple[str, ...]]:
-        server_username, registered_services, access_hosts = await asyncio.gather(
+    ) -> tuple[str | None, tuple[str, ...], tuple[StoredSshKey, ...]]:
+        (
+            server_username,
+            registered_services,
+            access_hosts,
+            ssh_keys,
+        ) = await asyncio.gather(
             asyncio.to_thread(
                 service.storage.server_username_for, telegram_user_id
             ),
@@ -1180,29 +1341,31 @@ def build_router(
             asyncio.to_thread(
                 service.storage.access_hosts_for, telegram_user_id
             ),
+            asyncio.to_thread(service.storage.ssh_keys_for, telegram_user_id),
         )
         existing_services = tuple(
             dict.fromkeys(
                 (*registered_services, *access_hosts)
             )
         )
-        return server_username, existing_services
+        return server_username, existing_services, ssh_keys
 
     async def personalized_main_menu(
         telegram_user_id: int,
     ) -> ReplyKeyboardMarkup:
-        server_username, existing_services = await access_form_context(
+        server_username, existing_services, ssh_keys = await access_form_context(
             telegram_user_id
         )
         return main_menu(
             server_username=server_username,
             existing_services=existing_services,
+            ssh_keys=ssh_keys,
         )
 
     async def personalized_server_request_menu(
         host: str, telegram_user_id: int
     ) -> ReplyKeyboardMarkup:
-        server_username, existing_services = await access_form_context(
+        server_username, existing_services, _ssh_keys = await access_form_context(
             telegram_user_id
         )
         return server_request_menu(
@@ -1318,17 +1481,20 @@ def build_router(
                 reply_markup=await personalized_main_menu(user.id),
             )
             return False
-        registry, registered_services = await asyncio.gather(
+        registry, registered_services, ssh_keys = await asyncio.gather(
             asyncio.to_thread(
                 service.storage.registry_match_for, application.telegram_user_id
             ),
             asyncio.to_thread(
                 service.storage.registry_services_for, application.telegram_user_id
             ),
+            asyncio.to_thread(
+                service.storage.ssh_keys_for, application.telegram_user_id
+            ),
         )
         await bot.send_message(
             chat_id,
-            server_dashboard_text(accesses, registry),
+            server_dashboard_text(accesses, registry, ssh_keys),
             protect_content=True,
             reply_markup=server_dashboard_keyboard(accesses, registered_services),
         )
@@ -1416,6 +1582,39 @@ def build_router(
                 reply_markup=await personalized_main_menu(message.from_user.id),
             )
             return
+        # On the cluster an existing account is not a collision: the applicant
+        # only gets a key into it. So whoever approves has to see that the nick
+        # is already somebody's account there, or a stranger could ask for it.
+        cluster_note = ""
+        if CLUSTER_HOST in application.servers:
+            try:
+                cluster_state = await asyncio.to_thread(
+                    service.provisioner.cluster_account_state,
+                    application.server_username,
+                )
+            except ProvisioningError:
+                LOGGER.exception("Could not look up the cluster account")
+                cluster_note = (
+                    "\n\n⚠️ Не удалось проверить, есть ли на кластере учётка "
+                    "с таким ником. Если есть, одобрение добавит в неё ключ "
+                    "заявителя."
+                )
+            else:
+                if cluster_state == CLUSTER_ACCOUNT_FORBIDDEN:
+                    await message.answer(
+                        CLUSTER_NICK_FORBIDDEN_TEXT,
+                        reply_markup=await personalized_main_menu(
+                            message.from_user.id
+                        ),
+                    )
+                    return
+                if cluster_state == CLUSTER_ACCOUNT_EXISTS:
+                    cluster_note = (
+                        "\n\n⚠️ На кластере уже есть учётка "
+                        f"<code>{html.escape(application.server_username)}</code>. "
+                        "Новая создаваться не будет: одобрение добавит в неё "
+                        "SSH-ключ заявителя. Убедитесь, что это её владелец."
+                    )
         request_id = secrets.token_urlsafe(8)
         if not application.recommender_ids and application.recommender:
             application = dataclasses.replace(
@@ -1479,6 +1678,7 @@ def build_router(
                         )
                     )
                     + application_summary(application_data(application))
+                    + cluster_note
                     + also_sent_line(approver_labels, exclude=admin_id),
                     reply_markup=(
                         ascend_admin_keyboard(
@@ -1530,11 +1730,22 @@ def build_router(
             return
         with contextlib.suppress(TelegramBadRequest):
             await message.delete()
-        submission: Profile | ServerRequest | None = None
+        submission: Profile | ServerRequest | SshKeyUpload | None = None
         try:
             submission = parse_web_app_data(
                 message.from_user, message.web_app_data.data
             )
+            if isinstance(submission, SshKeyUpload):
+                # A public key is not a request: nothing to approve. It is kept
+                # and, where cluster access already exists, installed at once.
+                result = await asyncio.to_thread(
+                    service.add_ssh_key, message.from_user.id, submission.public_key
+                )
+                await message.answer(
+                    ssh_key_result_text(result),
+                    reply_markup=await personalized_main_menu(message.from_user.id),
+                )
+                return
             state_data = await state.get_data()
             is_demo = (
                 state_data.get("demo") is True
@@ -2196,8 +2407,14 @@ def build_router(
         registry = await asyncio.to_thread(
             service.storage.registry_match_for, message.from_user.id
         )
+        # A key that did not reach the cluster when it was uploaded gets
+        # another try here; the list below then shows where each key stands.
+        await asyncio.to_thread(service.sync_ssh_keys, message.from_user.id)
+        ssh_keys = await asyncio.to_thread(
+            service.storage.ssh_keys_for, message.from_user.id
+        )
         await message.answer(
-            server_dashboard_text(accesses, registry),
+            server_dashboard_text(accesses, registry, ssh_keys),
             protect_content=True,
             reply_markup=server_dashboard_keyboard(
                 accesses, registry.servers if registry else ()
@@ -2547,6 +2764,7 @@ async def run(settings: Settings) -> None:
     bot = Bot(
         token=settings.bot_token,
         default=BOT_DEFAULTS,
+        session=telegram_session(settings.telegram_proxy),
     )
     dispatcher = Dispatcher(storage=MemoryStorage())
     # Лиды лаборатории решают заявки наравне с владельцем. Список ведёт GitLab, бот

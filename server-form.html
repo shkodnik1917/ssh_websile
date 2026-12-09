@@ -88,6 +88,13 @@
                             <b>2 × A100 (BrainLab)</b>
                             <small>2 × A100 80 GB · только сеть МФТИ, без интернета · одобряет администратор</small>
                         </label>
+                        <label class="server-card">
+                            <input type="checkbox" name="servers" value="brainlab_cluster">
+                            <span class="server-check" aria-hidden="true">✓</span>
+                            <span class="server-kicker">SLURM</span>
+                            <b>Кластер BrainLab (brainlab1–3)</b>
+                            <small>RTX 4090 · 3 × RTX 2080 Ti · вход только по SSH-ключу</small>
+                        </label>
                         <label class="server-card service-card">
                             <input type="checkbox" name="servers" value="mlsub">
                             <span class="server-check" aria-hidden="true">✓</span>
@@ -104,6 +111,7 @@
                         </label>
                     </div>
                     <p class="section-hint"><b>Alibaba:</b> если VPN для H200 уже настроен, используйте его. Иначе пришлите ФИО и физтеховскую почту <a href="https://t.me/undef1ne5">@undef1ne5</a> и дождитесь письма от <code>helpdesk02@vkusvill.ru</code>. Alibaba можно выбрать вместе с другими серверами: её одобряет администратор, остальные выдаются как обычно.</p>
+                    <p class="section-hint"><b>Кластер BrainLab:</b> паролей нет. Загрузите публичный SSH-ключ кнопкой «🔑 SSH-ключи» в меню бота, до заявки или после: он установится на сервер сам.</p>
                     <p class="section-hint">Доступ к базе знаний MCP оформляется отдельно: кнопка «🧠 База знаний MCP» в меню бота.</p>                    <p class="field-error" id="servers-error" role="alert"></p>
                 </div>
             </section>

@@ -2,6 +2,7 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -18,6 +19,7 @@ from .domain import (
     ProvisionedAccess,
     RegistryMatch,
     ServerChatBinding,
+    StoredSshKey,
 )
 
 
@@ -101,6 +103,16 @@ class Storage:
                     created INTEGER NOT NULL,
                     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     PRIMARY KEY (telegram_user_id, host)
+                );
+                CREATE TABLE IF NOT EXISTS ssh_keys (
+                    telegram_user_id INTEGER NOT NULL,
+                    fingerprint TEXT NOT NULL,
+                    key_type TEXT NOT NULL,
+                    public_key TEXT NOT NULL,
+                    comment TEXT NOT NULL,
+                    added_at INTEGER NOT NULL,
+                    installed_at INTEGER,
+                    PRIMARY KEY (telegram_user_id, fingerprint)
                 );
                 CREATE TABLE IF NOT EXISTS audit_events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1587,6 +1599,69 @@ class Storage:
             )
             for row in rows
         )
+
+    def add_ssh_key(
+        self,
+        telegram_user_id: int,
+        *,
+        fingerprint: str,
+        key_type: str,
+        public_key: str,
+        comment: str,
+        now: int,
+    ) -> bool:
+        """Store a public key; False if this user already has it."""
+        with self._connect() as db:
+            cursor = db.execute(
+                """
+                INSERT INTO ssh_keys (
+                    telegram_user_id, fingerprint, key_type, public_key,
+                    comment, added_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(telegram_user_id, fingerprint) DO NOTHING
+                """,
+                (telegram_user_id, fingerprint, key_type, public_key, comment, now),
+            )
+        return cursor.rowcount == 1
+
+    def ssh_keys_for(self, telegram_user_id: int) -> tuple[StoredSshKey, ...]:
+        with self._connect() as db:
+            rows = db.execute(
+                """
+                SELECT fingerprint, key_type, public_key, comment, added_at,
+                       installed_at
+                FROM ssh_keys
+                WHERE telegram_user_id = ? ORDER BY added_at, rowid
+                """,
+                (telegram_user_id,),
+            ).fetchall()
+        return tuple(
+            StoredSshKey(
+                fingerprint=str(row["fingerprint"]),
+                key_type=str(row["key_type"]),
+                public_key=str(row["public_key"]),
+                comment=str(row["comment"]),
+                added_at=int(row["added_at"]),
+                installed_at=(
+                    None if row["installed_at"] is None else int(row["installed_at"])
+                ),
+            )
+            for row in rows
+        )
+
+    def mark_ssh_keys_installed(
+        self, telegram_user_id: int, fingerprints: Sequence[str], *, now: int
+    ) -> None:
+        with self._connect() as db:
+            db.executemany(
+                """
+                UPDATE ssh_keys SET installed_at = ?
+                WHERE telegram_user_id = ? AND fingerprint = ?
+                  AND installed_at IS NULL
+                """,
+                [(now, telegram_user_id, fingerprint) for fingerprint in fingerprints],
+            )
 
     def credentials_for(self, telegram_user_id: int) -> list[ProvisionedAccess]:
         with self._connect() as db:

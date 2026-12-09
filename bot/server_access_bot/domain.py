@@ -22,6 +22,23 @@ class ServerRequest:
 
 
 @dataclass(frozen=True)
+class SshKeyUpload:
+    telegram_user_id: int
+    telegram_username: str | None
+    public_key: str
+
+
+@dataclass(frozen=True)
+class StoredSshKey:
+    fingerprint: str
+    key_type: str
+    public_key: str
+    comment: str
+    added_at: int
+    installed_at: int | None = None
+
+
+@dataclass(frozen=True)
 class RegistryMatch:
     telegram_username: str
     full_name: str
