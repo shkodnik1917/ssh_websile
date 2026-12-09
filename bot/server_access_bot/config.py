@@ -32,6 +32,7 @@ class Settings:
     disk_warning_free_percent: int = 15
     disk_critical_free_percent: int = 5
     disk_notification_cooldown_seconds: int = 21600
+    telegram_proxy: str = ""
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -122,4 +123,5 @@ class Settings:
             disk_notification_cooldown_seconds=int(
                 os.environ.get("DISK_NOTIFICATION_COOLDOWN_SECONDS", "21600")
             ),
+            telegram_proxy=os.environ.get("ACCESS_BOT_TELEGRAM_PROXY", "").strip(),
         )

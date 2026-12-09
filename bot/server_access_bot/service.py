@@ -1,11 +1,21 @@
 import re
 import threading
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Protocol
 from zoneinfo import ZoneInfo
 
 from .domain import Application, Profile, ProvisionedAccess
-from .provisioning import VV_H200_CONNECTION, VV_H200_GROUP_URL
+from .provisioning import (
+    CLUSTER_ACCOUNT_FORBIDDEN,
+    CLUSTER_HOST,
+    VV_H200_CONNECTION,
+    VV_H200_GROUP_URL,
+    ProvisioningError,
+)
+from .ssh_keys import MAX_KEYS_PER_USER, SshPublicKey, parse_public_key
 from .storage import Storage
 
 
@@ -19,15 +29,39 @@ class Provisioner(Protocol):
         *,
         full_name: str | None = None,
         owner_id: int | None = None,
+        public_keys: Sequence[str] = (),
     ) -> ProvisionedAccess: ...
 
     def acknowledge(self, host: str, username: str, *, owner_id: int) -> None: ...
+
+    def cluster_account_state(self, username: str) -> str: ...
+
+    def install_keys(
+        self, host: str, username: str, public_keys: Sequence[str]
+    ) -> None: ...
 
     def reset_ipavlov_password(self, username: str) -> str: ...
 
 
 class ValidationError(ValueError):
     pass
+
+
+# Where an uploaded key stands with respect to the cluster.
+KEYS_INSTALLED = "installed"
+KEYS_WAIT_FOR_ACCESS = "wait_for_access"
+KEYS_INSTALL_FAILED = "install_failed"
+CLUSTER_NICK_FORBIDDEN_TEXT = (
+    "Этот ник на кластере занят служебной или администраторской учёткой, бот "
+    "с такими не работает. Обратитесь к администратору кластера."
+)
+
+
+@dataclass(frozen=True)
+class SshKeyResult:
+    key: SshPublicKey
+    is_new: bool
+    state: str
 
 
 USERNAME_RE = re.compile(r"^[a-z_][a-z0-9_-]{0,31}$")
@@ -42,6 +76,7 @@ ALLOWED_HOSTS = frozenset(
         "mlsub",
         "alibaba_ascend",
         "ipavlov",
+        CLUSTER_HOST,
     }
 )
 MOSCOW_TIME = ZoneInfo("Europe/Moscow")
@@ -273,10 +308,20 @@ class AccessService:
                 vv_via_freeipa = self.provisioner.username_available(
                     "vv_h200", username
                 )
+        # The cluster is not checked for a free nick either: the request was
+        # approved by a person who saw that the account exists, so the account
+        # is the applicant's and only gets the keys. System and administrator
+        # accounts stay off limits.
+        if (
+            CLUSTER_HOST in missing_hosts
+            and self.provisioner.cluster_account_state(username)
+            == CLUSTER_ACCOUNT_FORBIDDEN
+        ):
+            raise ValidationError(CLUSTER_NICK_FORBIDDEN_TEXT)
         unavailable = [
             host
             for host in missing_hosts
-            if host != "ipavlov"
+            if host not in ("ipavlov", CLUSTER_HOST)
             and not (host == "vv_h200" and vv_via_freeipa)
             and not self.provisioner.username_available(host, username)
         ]
@@ -300,6 +345,21 @@ class AccessService:
                     group_url=VV_H200_GROUP_URL,
                     created=False,
                 )
+            elif host == CLUSTER_HOST:
+                # Login is by key only: every key the user has uploaded so far
+                # goes in with the account. Keys uploaded later follow through
+                # sync_ssh_keys.
+                keys = self.storage.ssh_keys_for(application.telegram_user_id)
+                access = self.provisioner.provision(
+                    host,
+                    username,
+                    public_keys=[key.public_key for key in keys],
+                )
+                self.storage.mark_ssh_keys_installed(
+                    application.telegram_user_id,
+                    [key.fingerprint for key in keys],
+                    now=int(time.time()),
+                )
             else:
                 # full_name/owner_id are only consumed by hosts that create a
                 # named account (ipavlov FreeIPA); the others ignore them.
@@ -320,3 +380,80 @@ class AccessService:
 
     def credentials_for(self, telegram_user_id: int) -> list[ProvisionedAccess]:
         return self.storage.credentials_for(telegram_user_id)
+
+    def add_ssh_key(self, telegram_user_id: int, text: str) -> SshKeyResult:
+        """Store an uploaded public key and install it where access exists.
+
+        Raises SshKeyError for text that is not a usable public key and
+        ValidationError when the user already holds the maximum number of keys.
+        """
+        key = parse_public_key(text)
+        stored = self.storage.ssh_keys_for(telegram_user_id)
+        if (
+            key.fingerprint not in {item.fingerprint for item in stored}
+            and len(stored) >= MAX_KEYS_PER_USER
+        ):
+            raise ValidationError(
+                f"Уже загружено {MAX_KEYS_PER_USER} ключей, это максимум. "
+                "Чтобы убрать лишний, обратитесь к администратору."
+            )
+        is_new = self.storage.add_ssh_key(
+            telegram_user_id,
+            fingerprint=key.fingerprint,
+            key_type=key.key_type,
+            public_key=key.line,
+            comment=key.comment,
+            now=int(time.time()),
+        )
+        if is_new:
+            self.storage.record_event(
+                telegram_user_id, "ssh_key_added", None, key.fingerprint
+            )
+        return SshKeyResult(
+            key=key, is_new=is_new, state=self.sync_ssh_keys(telegram_user_id)
+        )
+
+    def sync_ssh_keys(self, telegram_user_id: int) -> str:
+        """Install the keys that have not reached the cluster yet.
+
+        Access comes first: without an approved request there is no account to
+        put a key into, so the keys wait in the bot.
+        """
+        access = next(
+            (
+                item
+                for item in self.storage.credentials_for(telegram_user_id)
+                if item.host == CLUSTER_HOST
+            ),
+            None,
+        )
+        if access is None:
+            return KEYS_WAIT_FOR_ACCESS
+        waiting = [
+            key
+            for key in self.storage.ssh_keys_for(telegram_user_id)
+            if key.installed_at is None
+        ]
+        if not waiting:
+            return KEYS_INSTALLED
+        try:
+            self.provisioner.install_keys(
+                CLUSTER_HOST, access.username, [key.public_key for key in waiting]
+            )
+        except ProvisioningError as error:
+            self.storage.record_event(
+                telegram_user_id,
+                "ssh_key_install_failed",
+                CLUSTER_HOST,
+                type(error).__name__,
+            )
+            return KEYS_INSTALL_FAILED
+        self.storage.mark_ssh_keys_installed(
+            telegram_user_id,
+            [key.fingerprint for key in waiting],
+            now=int(time.time()),
+        )
+        self.storage.record_event(
+            telegram_user_id, "ssh_key_installed", CLUSTER_HOST, str(len(waiting))
+        )
+        return KEYS_INSTALLED

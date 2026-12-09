@@ -3,7 +3,7 @@ import json
 import pytest
 from aiogram.types import User
 
-from server_access_bot.domain import Profile, ServerRequest
+from server_access_bot.domain import Profile, ServerRequest, SshKeyUpload
 from server_access_bot.webapp import WebAppPayloadError, parse_web_app_data
 
 
@@ -147,3 +147,30 @@ def test_server_request_accepts_every_server_in_the_form() -> None:
     submission = parse_web_app_data(user, json.dumps(payload))
     assert isinstance(submission, ServerRequest)
     assert len(submission.servers) == 6
+
+
+def test_ssh_key_payload_carries_the_key_text_untouched() -> None:
+    user = User(id=4242, is_bot=False, first_name="Alice", username="alice_tg")
+    submission = parse_web_app_data(
+        user,
+        json.dumps(
+            {"version": 1, "kind": "ssh_key", "public_key": "ssh-ed25519 AAAA a@b"}
+        ),
+    )
+
+    assert submission == SshKeyUpload(
+        telegram_user_id=4242,
+        telegram_username="alice_tg",
+        public_key="ssh-ed25519 AAAA a@b",
+    )
+
+
+@pytest.mark.parametrize("public_key", [None, "", "   ", 42, ["ssh-ed25519 AAAA"]])
+def test_ssh_key_payload_without_key_text_is_rejected(public_key: object) -> None:
+    user = User(id=4242, is_bot=False, first_name="Alice", username="alice_tg")
+
+    with pytest.raises(WebAppPayloadError):
+        parse_web_app_data(
+            user,
+            json.dumps({"version": 1, "kind": "ssh_key", "public_key": public_key}),
+        )
