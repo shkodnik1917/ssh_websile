@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <title>BRAIn Lab — SSH-ключи</title>
+    <link rel="stylesheet" href="access-form.css?v=keys-20261209">
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+    <main class="shell">
+        <header class="form-header">
+            <div class="eyebrow"><span class="status-dot"></span>BRAIn Lab · Access</div>
+            <h1>SSH-ключи</h1>
+            <p>На кластер brainlab1–3 входят только по ключу, паролей там нет.</p>
+        </header>
+
+        <form id="keys-form" novalidate>
+            <section class="form-section" aria-labelledby="account-title">
+                <div class="section-number">01</div>
+                <div class="section-content">
+                    <h2 id="account-title">Учётная запись</h2>
+                    <div class="field">
+                        <span>Ник на серверах</span>
+                        <div class="input-prefix"><b>$</b><input id="server-username" type="text" readonly tabindex="-1" placeholder="появится после первой заявки"></div>
+                        <small id="username-hint">Ник задаётся в заявке на доступ и здесь не меняется.</small>
+                    </div>
+                    <p class="section-hint" id="access-hint"></p>
+                </div>
+            </section>
+
+            <section class="form-section" aria-labelledby="keys-title">
+                <div class="section-number">02</div>
+                <div class="section-content">
+                    <h2 id="keys-title">Загруженные ключи</h2>
+                    <ul class="key-list" id="key-list"></ul>
+                    <p class="section-hint" id="keys-empty">Пока ни одного. Без ключа войти на кластер нельзя.</p>
+                    <p class="section-hint" id="keys-stale" hidden>Список показан на момент открытия меню. Только что отправленный ключ появится после ответа бота.</p>
+                </div>
+            </section>
+
+            <section class="form-section" aria-labelledby="add-title">
+                <div class="section-number">03</div>
+                <div class="section-content">
+                    <h2 id="add-title">Добавить ключ</h2>
+                    <label class="file-button">
+                        <input id="key-file" type="file" accept=".pub,text/plain">
+                        <span>Выбрать файл .pub</span>
+                    </label>
+                    <label class="field">
+                        <span>или вставьте содержимое файла</span>
+                        <textarea id="public-key" name="public_key" rows="5" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="3000" placeholder="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA… you@laptop"></textarea>
+                    </label>
+                    <p class="field-error" id="key-error" role="alert"></p>
+                    <p class="section-hint">Публичный ключ лежит в файле с расширением <code>.pub</code>, обычно <code>~/.ssh/id_ed25519.pub</code>. Если ключа ещё нет, создайте пару на своём компьютере: <code>ssh-keygen -t ed25519</code></p>
+                    <p class="section-hint"><b>Приватный ключ</b> (тот же файл без <code>.pub</code>) никому не отправляйте, в том числе сюда.</p>
+                </div>
+            </section>
+
+            <div id="form-error" class="form-error" role="alert" hidden></div>
+
+            <div class="submit-dock">
+                <button id="submit-button" class="submit-button" type="submit">
+                    <span>Загрузить ключ</span>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </button>
+            </div>
+        </form>
+    </main>
+    <script src="keys-form.js?v=keys-20261209"></script>
+</body>
+</html>
