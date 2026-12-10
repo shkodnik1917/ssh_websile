@@ -567,8 +567,8 @@ textarea {
 .mcp-options[hidden], .form-section[hidden] { display: none; }
 .mcp-options p { margin: 14px 0; color: var(--text); font-size: 13px; line-height: 1.6; }
 .mcp-options a { color: var(--accent); font-size: 13px; text-underline-offset: 3px; }
-.mcp-options select { width: 100%; min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
-.mcp-options select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mcp-options select, #deepinfra-form select { width: 100%; min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
+.mcp-options select:focus-visible, #deepinfra-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* SSH keys page */
 .key-list { display: grid; gap: 9px; margin: 14px 0 0; padding: 0; list-style: none; }

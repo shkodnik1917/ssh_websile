@@ -270,7 +270,10 @@
         document.getElementById("form-title").textContent = "Доступ к DeepInfra";
         document.title = "BRAIn Lab — доступ к DeepInfra";
 
-        const fields = ["project", "lead", "activity", "model", "access_term", "monthly_limit"];
+        const hasLeadList = urlParameters.has("lead_ids");
+        const leadField = hasLeadList ? "lead_id" : "lead";
+        const fields = ["project", leadField, "activity", "model", "access_term", "monthly_limit"];
+        const leadSelect = form.elements.namedItem("lead_id");
         const activity = form.elements.namedItem("activity");
         const activityCount = form.querySelector("#deepinfra-activity-count");
         const accessTerm = form.elements.namedItem("access_term");
@@ -293,9 +296,24 @@
         } catch {
             choices = [];
         }
+        choices = Array.isArray(choices) ? choices.filter((choice) =>
+            Number.isSafeInteger(choice?.id) && choice.id > 0 && typeof choice.label === "string"
+        ) : [];
+        const leadIds = new Set((urlParameters.get("lead_ids") || "").split(","));
+        const leadOnly = new Set((urlParameters.get("lead_only") || "").split(","));
+        if (hasLeadList) {
+            form.elements.namedItem("lead").remove();
+            leadSelect.disabled = false;
+            leadSelect.hidden = false;
+            for (const choice of choices) {
+                if (leadIds.has(String(choice.id))) {
+                    leadSelect.add(new Option(choice.label, String(choice.id)));
+                }
+            }
+        }
         const preferred = urlParameters.get("preferred");
-        for (const choice of Array.isArray(choices) ? choices : []) {
-            if (!Number.isSafeInteger(choice?.id) || choice.id <= 0 || typeof choice.label !== "string") {
+        for (const choice of choices) {
+            if (leadOnly.has(String(choice.id))) {
                 continue;
             }
             const card = document.createElement("label");
@@ -321,8 +339,8 @@
             formError.hidden = !text;
         }
 
-        if (!recommenders.childElementCount) {
-            showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
+        if ((hasLeadList && leadSelect.options.length === 1) || !recommenders.childElementCount) {
+            showError("Список лидов или рекомендателей пуст. Откройте заявку заново в боте.");
             submitButton.disabled = true;
             return;
         }
@@ -384,7 +402,7 @@
             monthlyLimit.setCustomValidity(/^[0-9]{1,9}(?:[.,][0-9]{1,2})?$/.test(payload.monthly_limit)
                 && Number(payload.monthly_limit.replace(",", ".")) > 0
                 ? "" : "Укажите сумму больше нуля с точностью до центов.");
-            if (!payload.project || !payload.lead || !form.reportValidity()) {
+            if (!payload.project || !payload[leadField] || !form.reportValidity()) {
                 showError("Проверьте обязательные поля заявки.");
                 return;
             }
@@ -392,6 +410,7 @@
                 version: 1,
                 kind: "deepinfra_request",
                 ...payload,
+                ...(hasLeadList ? { lead_id: Number(payload.lead_id) } : {}),
                 recommender_id: Number(recommenders.querySelector("input:checked").value),
             });
             if (new TextEncoder().encode(data).length > 4096) {
