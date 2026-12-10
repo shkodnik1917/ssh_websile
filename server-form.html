@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <title>BRAIn Lab — доступы</title>
-    <link rel="stylesheet" href="access-form.css?v=access-cleanup-20261001">
+    <link rel="stylesheet" href="access-form.css?v=deepinfra-lead-20261210">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -150,6 +150,9 @@
                             <label class="field field-wide">
                                 <span>Лид проекта</span>
                                 <input name="lead" type="text" maxlength="160" required>
+                                <select name="lead_id" required disabled hidden>
+                                    <option value="" selected disabled>Выберите лида</option>
+                                </select>
                             </label>
                             <label class="field field-wide">
                                 <span>Что планируете делать <i>необязательно</i></span>
@@ -200,6 +203,6 @@
             </form>
         </template>
     </main>
-    <script src="server-form.js?v=deepinfra-20261210"></script>
+    <script src="server-form.js?v=deepinfra-lead-20261210"></script>
 </body>
 </html>
