@@ -1,3 +1,10 @@
+import asyncio
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
+from aiogram.types import Chat, Message, User
+
 from server_access_bot.app import (
     BOT_DEFAULTS,
     MAIN_MENU,
@@ -6,6 +13,7 @@ from server_access_bot.app import (
     application_from_request,
     available_servers_keyboard,
     available_servers_text,
+    build_router,
     confirmation_keyboard,
     demo_accesses,
     gpu_force_keyboard,
@@ -440,6 +448,39 @@ def test_main_menu_personalizes_access_form_from_saved_account() -> None:
     assert access_button.web_app is not None
     assert access_button.web_app.url.endswith(
         "?username=alice&existing=brain_lab%2Cshkodnik_opt&v=2a100-approval-20261008"
+    )
+
+
+@pytest.mark.parametrize("chat_type", ["private", "group"])
+def test_apply_opens_a_fresh_form_only_in_private_chat(chat_type: str) -> None:
+    service = Mock()
+    service.storage.server_username_for.return_value = "alice"
+    service.storage.registry_services_for.return_value = ("brain_lab",)
+    service.storage.access_hosts_for.return_value = ("vv_h200", "brain_lab")
+    message = Message(
+        message_id=1,
+        date=datetime.now(timezone.utc),
+        chat=Chat(id=1, type=chat_type),
+        from_user=User(id=101, is_bot=False, first_name="Alice"),
+        text="/apply",
+    )
+    state = AsyncMock()
+    router = build_router(service, Mock())
+    with patch.object(Message, "answer", new_callable=AsyncMock) as answer:
+        asyncio.run(router.message.trigger(message, bot=Mock(), state=state))
+
+    state.clear.assert_not_awaited()
+    answer.assert_awaited_once()
+    if chat_type == "group":
+        assert "reply_markup" not in answer.call_args.kwargs
+        service.storage.server_username_for.assert_not_called()
+        return
+
+    service.storage.server_username_for.assert_called_once_with(101)
+    keyboard = answer.call_args.kwargs["reply_markup"].keyboard
+    assert keyboard[0][0].web_app is not None
+    assert keyboard[0][0].web_app.url == server_form_url(
+        server_username="alice", existing_services=("brain_lab", "vv_h200")
     )
 
 
