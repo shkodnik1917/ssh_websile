@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from .domain import Application, Profile, ProvisionedAccess
 from .provisioning import (
+    CLUSTER_ACCOUNT_ABSENT,
     CLUSTER_ACCOUNT_FORBIDDEN,
     CLUSTER_HOST,
     VV_H200_CONNECTION,
@@ -54,6 +55,10 @@ KEYS_INSTALL_FAILED = "install_failed"
 CLUSTER_NICK_FORBIDDEN_TEXT = (
     "Этот ник на кластере занят служебной или администраторской учёткой, бот "
     "с такими не работает. Обратитесь к администратору кластера."
+)
+CLUSTER_NICK_TAKEN_TEXT = (
+    "Этот ник уже занят на кластере. Укажите свободный ник или попросите "
+    "администратора подтвердить, что существующая учётка ваша."
 )
 
 
@@ -138,6 +143,13 @@ class AccessService:
         self.provisioner = provisioner
         self.ascend_group_url = ascend_group_url
         self._submit_lock = threading.Lock()
+
+    def validate_cluster_username(self, username: str) -> None:
+        state = self.provisioner.cluster_account_state(username)
+        if state == CLUSTER_ACCOUNT_FORBIDDEN:
+            raise ValidationError(CLUSTER_NICK_FORBIDDEN_TEXT)
+        if state != CLUSTER_ACCOUNT_ABSENT:
+            raise ValidationError(CLUSTER_NICK_TAKEN_TEXT)
 
     def submit(self, application: Application) -> list[ProvisionedAccess]:
         with self._submit_lock:
@@ -308,16 +320,8 @@ class AccessService:
                 vv_via_freeipa = self.provisioner.username_available(
                     "vv_h200", username
                 )
-        # The cluster is not checked for a free nick either: the request was
-        # approved by a person who saw that the account exists, so the account
-        # is the applicant's and only gets the keys. System and administrator
-        # accounts stay off limits.
-        if (
-            CLUSTER_HOST in missing_hosts
-            and self.provisioner.cluster_account_state(username)
-            == CLUSTER_ACCOUNT_FORBIDDEN
-        ):
-            raise ValidationError(CLUSTER_NICK_FORBIDDEN_TEXT)
+        if CLUSTER_HOST in missing_hosts:
+            self.validate_cluster_username(username)
         unavailable = [
             host
             for host in missing_hosts
@@ -355,11 +359,6 @@ class AccessService:
                     username,
                     public_keys=[key.public_key for key in keys],
                 )
-                self.storage.mark_ssh_keys_installed(
-                    application.telegram_user_id,
-                    [key.fingerprint for key in keys],
-                    now=int(time.time()),
-                )
             else:
                 # full_name/owner_id are only consumed by hosts that create a
                 # named account (ipavlov FreeIPA); the others ignore them.
@@ -370,6 +369,12 @@ class AccessService:
                     owner_id=application.telegram_user_id,
                 )
             self.storage.save_access(application.telegram_user_id, access)
+            if host == CLUSTER_HOST:
+                self.storage.mark_ssh_keys_installed(
+                    application.telegram_user_id,
+                    [key.fingerprint for key in keys],
+                    now=int(time.time()),
+                )
             self.storage.record_event(
                 application.telegram_user_id,
                 "account_created" if access.created else "account_exists",

@@ -296,26 +296,32 @@ class SshProvisioner:
         if host not in HOSTS or not username_re.fullmatch(username):
             raise ProvisioningError("invalid provisioning target")
         if host == CLUSTER_HOST:
-            # The helper creates the account only if it is missing; an account
-            # that is already there just gets the keys.
             status, fields = self._run_cluster(
-                "add", username, public_keys=public_keys, timeout=180
+                "create-only", username, public_keys=public_keys, timeout=180
             )
+            if status in {"EXISTS", "OCCUPIED"}:
+                raise ProvisioningError(
+                    f"{CLUSTER_HOST}: the account or home already exists"
+                )
             if status == "FORBIDDEN":
                 raise ProvisioningError(
                     f"{CLUSTER_HOST}: the account is off limits for the bot"
                 )
-            if status not in {"CREATED", "EXISTS"} or not fields.get("Connection"):
+            if (
+                status != "CREATED"
+                or fields.get("Username") != username
+                or not fields.get("Connection")
+            ):
                 raise ProvisioningError(
-                    f"{CLUSTER_HOST}: provisioning helper omitted the connection"
+                    f"{CLUSTER_HOST}: provisioning helper did not confirm creation"
                 )
             return ProvisionedAccess(
                 host=CLUSTER_HOST,
-                username=fields.get("Username", username),
+                username=username,
                 password=None,
                 connection=fields["Connection"],
                 group_url="",
-                created=status == "CREATED",
+                created=True,
             )
         if host == "ipavlov":
             if (
