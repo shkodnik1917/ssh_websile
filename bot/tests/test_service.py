@@ -766,18 +766,20 @@ def _freeipa_application(servers: tuple[str, ...]) -> Application:
     )
 
 
-def test_existing_ipavlov_pool_account_is_reissued_not_rejected(
-    tmp_path: Path,
+@pytest.mark.parametrize("servers", [("ipavlov",), ("vv_h200",), ("ipavlov", "vv_h200")])
+def test_existing_unlinked_freeipa_account_requires_manual_verification(
+    tmp_path: Path, servers: tuple[str, ...]
 ) -> None:
     storage = Storage(tmp_path / "bot.sqlite3", b"0" * 32)
     provisioner = FakeProvisioner()
     provisioner.unavailable.add(("ipavlov", "alice"))
     service = AccessService(storage, provisioner)
 
-    service.submit(_freeipa_application(("ipavlov",)))
+    with pytest.raises(ValidationError, match="FreeIPA"):
+        service.submit(_freeipa_application(servers))
 
-    assert provisioner.calls == [("ipavlov", "alice")]
-    assert storage.has_access(101, "ipavlov")
+    assert provisioner.calls == []
+    assert storage.access_hosts_for(101) == ()
 
 
 def test_vv_h200_with_ipavlov_reuses_the_freeipa_account(tmp_path: Path) -> None:
@@ -795,18 +797,40 @@ def test_vv_h200_with_ipavlov_reuses_the_freeipa_account(tmp_path: Path) -> None
     assert storage.has_access(101, "vv_h200")
 
 
-def test_vv_h200_for_existing_freeipa_user_is_granted_without_useradd(
+def test_vv_h200_for_existing_linked_freeipa_user_is_granted_without_useradd(
     tmp_path: Path,
 ) -> None:
     storage = Storage(tmp_path / "bot.sqlite3", b"0" * 32)
     provisioner = FakeProvisioner()
     provisioner.unavailable |= {("ipavlov", "alice"), ("vv_h200", "alice")}
     service = AccessService(storage, provisioner)
+    storage.save_application(_freeipa_application(("ipavlov",)))
+    storage.save_access(
+        101, ProvisionedAccess("ipavlov", "alice", None, "ssh alice", "", False)
+    )
 
     service.submit(_freeipa_application(("vv_h200",)))
 
     assert provisioner.calls == []
     assert storage.has_access(101, "vv_h200")
+
+
+def test_ipavlov_password_reset_requires_the_unique_saved_owner(tmp_path: Path) -> None:
+    storage = Storage(tmp_path / "bot.sqlite3", b"0" * 32)
+    service = AccessService(storage, FakeProvisioner())
+    access = ProvisionedAccess("ipavlov", "alice", None, "ssh alice", "", False)
+    assert service.ipavlov_username_for(101) is None
+
+    application = _freeipa_application(("ipavlov",))
+    storage.save_application(replace(application, server_username="alice-other"))
+    storage.save_access(101, access)
+    assert service.ipavlov_username_for(101) == "alice"
+    assert service.ipavlov_username_for(102) is None
+
+    storage.save_application(replace(application, telegram_user_id=102, server_username="bob"))
+    storage.save_access(102, access)
+    assert service.ipavlov_username_for(101) is None
+    assert service.ipavlov_username_for(102) is None
 
 
 def test_vv_h200_local_collision_is_still_rejected(tmp_path: Path) -> None:

@@ -2371,14 +2371,12 @@ def build_router(
     async def ipavlov_reset(callback: CallbackQuery, bot: Bot) -> None:
         await callback.answer("Сбрасываю…")
         username = await asyncio.to_thread(
-            service.storage.server_username_for, callback.from_user.id
+            service.ipavlov_username_for, callback.from_user.id
         )
-        if not username or not await asyncio.to_thread(
-            service.storage.has_access, callback.from_user.id, "ipavlov"
-        ):
+        if username is None:
             if callback.message is not None:
                 await callback.message.answer(
-                    "У вас нет аккаунта ipavlov — сбрасывать нечего."
+                    "Для сброса пароля привяжите учётку ipavlov через администратора."
                 )
             return
         try:
