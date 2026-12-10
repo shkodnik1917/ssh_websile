@@ -427,13 +427,16 @@ def server_dashboard_keyboard(
 
 
 def server_request_menu(
-    host: str,
+    host: str | None = None,
     *,
     server_username: str | None = None,
     existing_services: Sequence[str] = (),
 ) -> ReplyKeyboardMarkup:
-    if host not in {**SERVER_NAMES, **SERVICE_NAMES}:
+    if host is not None and host not in ALL_SERVICE_NAMES:
         raise ValueError(f"unknown server: {host}")
+    label = (
+        f"Открыть заявку: {ALL_SERVICE_NAMES[host]}" if host else "Открыть заявку"
+    )
     url = server_form_url(
         server_username=server_username,
         existing_services=existing_services,
@@ -443,7 +446,7 @@ def server_request_menu(
         keyboard=[
             [
                 KeyboardButton(
-                    text=f"Открыть заявку: {ALL_SERVICE_NAMES[host]}",
+                    text=label,
                     web_app=WebAppInfo(url=url),
                 )
             ],
@@ -1200,7 +1203,7 @@ def build_router(
         )
 
     async def personalized_server_request_menu(
-        host: str, telegram_user_id: int
+        host: str | None, telegram_user_id: int
     ) -> ReplyKeyboardMarkup:
         server_username, existing_services = await access_form_context(
             telegram_user_id
@@ -1365,6 +1368,18 @@ def build_router(
             )
             if profile is not None:
                 await answer_profile(message, profile)
+
+    @router.message(Command("apply"))
+    async def open_access_form(message: Message) -> None:
+        if message.chat.type != ChatType.PRIVATE or message.from_user is None:
+            await message.answer("Заявки оформляются в личном чате с ботом.")
+            return
+        await message.answer(
+            "Выберите серверы в заявке на доступ.",
+            reply_markup=await personalized_server_request_menu(
+                None, message.from_user.id
+            ),
+        )
 
     @router.message(Command("demo"))
     async def demo(message: Message, state: FSMContext) -> None:
@@ -2665,6 +2680,7 @@ async def run(settings: Settings) -> None:
         [
             BotCommand(command="start", description="Открыть главное меню"),
             BotCommand(command="menu", description="Обновить главное меню"),
+            BotCommand(command="apply", description="Подать заявку на серверы"),
             BotCommand(command="myinfo", description="Показать профиль"),
             BotCommand(command="profile", description="Показать профиль"),
             BotCommand(command="servers", description="Показать мои серверы"),
