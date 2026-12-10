@@ -81,14 +81,11 @@ from .process_control import (
     signal_gpu_process_action,
 )
 from .provisioning import (
-    CLUSTER_ACCOUNT_EXISTS,
-    CLUSTER_ACCOUNT_FORBIDDEN,
     CLUSTER_HOST,
     ProvisioningError,
     SshProvisioner,
 )
 from .service import (
-    CLUSTER_NICK_FORBIDDEN_TEXT,
     KEYS_INSTALL_FAILED,
     KEYS_INSTALLED,
     AccessService,
@@ -1582,39 +1579,24 @@ def build_router(
                 reply_markup=await personalized_main_menu(message.from_user.id),
             )
             return
-        # On the cluster an existing account is not a collision: the applicant
-        # only gets a key into it. So whoever approves has to see that the nick
-        # is already somebody's account there, or a stranger could ask for it.
-        cluster_note = ""
-        if CLUSTER_HOST in application.servers:
+        if CLUSTER_HOST in application.servers and not await asyncio.to_thread(
+            service.storage.has_access, application.telegram_user_id, CLUSTER_HOST
+        ):
             try:
-                cluster_state = await asyncio.to_thread(
-                    service.provisioner.cluster_account_state,
-                    application.server_username,
+                await asyncio.to_thread(
+                    service.validate_cluster_username, application.server_username
                 )
-            except ProvisioningError:
-                LOGGER.exception("Could not look up the cluster account")
-                cluster_note = (
-                    "\n\n⚠️ Не удалось проверить, есть ли на кластере учётка "
-                    "с таким ником. Если есть, одобрение добавит в неё ключ "
-                    "заявителя."
+            except (ValidationError, ProvisioningError) as error:
+                if isinstance(error, ValidationError):
+                    reason = str(error)
+                else:
+                    LOGGER.exception("Could not check the cluster account")
+                    reason = "Кластер не ответил на проверку ника. Повторите заявку позже."
+                await message.answer(
+                    reason,
+                    reply_markup=await personalized_main_menu(message.from_user.id),
                 )
-            else:
-                if cluster_state == CLUSTER_ACCOUNT_FORBIDDEN:
-                    await message.answer(
-                        CLUSTER_NICK_FORBIDDEN_TEXT,
-                        reply_markup=await personalized_main_menu(
-                            message.from_user.id
-                        ),
-                    )
-                    return
-                if cluster_state == CLUSTER_ACCOUNT_EXISTS:
-                    cluster_note = (
-                        "\n\n⚠️ На кластере уже есть учётка "
-                        f"<code>{html.escape(application.server_username)}</code>. "
-                        "Новая создаваться не будет: одобрение добавит в неё "
-                        "SSH-ключ заявителя. Убедитесь, что это её владелец."
-                    )
+                return
         request_id = secrets.token_urlsafe(8)
         if not application.recommender_ids and application.recommender:
             application = dataclasses.replace(
@@ -1678,7 +1660,6 @@ def build_router(
                         )
                     )
                     + application_summary(application_data(application))
-                    + cluster_note
                     + also_sent_line(approver_labels, exclude=admin_id),
                     reply_markup=(
                         ascend_admin_keyboard(

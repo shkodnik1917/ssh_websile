@@ -87,7 +87,7 @@ def test_new_account_is_created_with_the_keys_and_has_no_password() -> None:
 
     access = SshProvisioner(run=run).provision(CLUSTER_HOST, "alice", public_keys=[key])
 
-    assert run.commands == [["ssh", *SSH_OPTIONS, "brainlab_cluster", "add", "alice"]]
+    assert run.commands == [["ssh", *SSH_OPTIONS, "brainlab_cluster", "create-only", "alice"]]
     assert run.inputs == [f"{key}\n"]
     assert access == ProvisionedAccess(
         host=CLUSTER_HOST,
@@ -99,13 +99,23 @@ def test_new_account_is_created_with_the_keys_and_has_no_password() -> None:
     )
 
 
-def test_existing_account_is_reported_as_not_created() -> None:
-    run = Run((0, helper_answer("EXISTS"), ""))
+@pytest.mark.parametrize("status", ["EXISTS", "OCCUPIED"])
+def test_account_creation_requires_a_new_account(status: str) -> None:
+    run = Run((0, helper_answer(status), ""))
 
-    access = SshProvisioner(run=run).provision(CLUSTER_HOST, "alice")
+    with pytest.raises(ProvisioningError, match="already exists"):
+        SshProvisioner(run=run).provision(CLUSTER_HOST, "alice")
 
-    assert access.created is False
-    assert access.connection == "ssh alice@93.175.31.112"
+    assert len(run.commands) == 1
+
+
+def test_rejection_by_older_helper_does_not_fall_back_to_add() -> None:
+    run = Run((64, "", "ERROR: unsupported operation"))
+
+    with pytest.raises(ProvisioningError):
+        SshProvisioner(run=run).provision(CLUSTER_HOST, "alice")
+
+    assert run.commands == [["ssh", *SSH_OPTIONS, "brainlab_cluster", "create-only", "alice"]]
 
 
 def test_account_state_distinguishes_free_taken_and_off_limits() -> None:
@@ -278,19 +288,15 @@ def test_keys_uploaded_before_approval_go_in_with_the_account(tmp_path: Path) ->
     assert service.sync_ssh_keys(101) == KEYS_INSTALLED
 
 
-def test_account_that_already_exists_is_not_a_nick_collision(tmp_path: Path) -> None:
+def test_existing_unbound_account_requires_manual_verification(tmp_path: Path) -> None:
     service, provisioner, storage = cluster_service(tmp_path, CLUSTER_ACCOUNT_EXISTS)
-    key = service.add_ssh_key(101, public_key()).key
 
-    accesses = service.submit(application(CLUSTER_HOST, "brain_lab"))
+    with pytest.raises(ValidationError, match="уже занят"):
+        service.submit(application(CLUSTER_HOST, "brain_lab"))
 
-    # The helper is asked to "add": it creates nothing and installs the key.
-    assert (CLUSTER_HOST, "alice", (key.line,)) in provisioner.provisioned
-    assert CLUSTER_HOST not in provisioner.availability_checks
-    cluster = next(access for access in accesses if access.host == CLUSTER_HOST)
-    assert cluster.created is False
-    assert storage.has_access(101, CLUSTER_HOST)
-    assert {event for event in _events(storage)} >= {"account_exists"}
+    assert provisioner.provisioned == []
+    assert provisioner.installed == []
+    assert storage.access_hosts_for(101) == ()
 
 
 def test_system_or_admin_account_is_refused_before_anything_is_made(
