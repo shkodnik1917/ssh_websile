@@ -12,7 +12,7 @@
     <main class="shell">
         <header class="form-header">
             <div class="eyebrow"><span class="status-dot"></span>BRAIn Lab · Access</div>
-            <h1>Получить доступ</h1>
+            <h1 id="form-title">Получить доступ</h1>
         </header>
 
         <form id="server-form" novalidate>
@@ -137,7 +137,69 @@
                 </button>
             </div>
         </form>
+        <template id="deepinfra-template">
+            <form id="deepinfra-form">
+                <section class="form-section" aria-labelledby="deepinfra-project-title">
+                    <div class="section-content field-wide">
+                        <h2 id="deepinfra-project-title">Проект</h2>
+                        <div class="field-grid">
+                            <label class="field field-wide">
+                                <span>Название проекта</span>
+                                <input name="project" type="text" maxlength="160" required>
+                            </label>
+                            <label class="field field-wide">
+                                <span>Лид проекта</span>
+                                <input name="lead" type="text" maxlength="160" required>
+                            </label>
+                            <label class="field field-wide">
+                                <span>Что планируете делать <i>необязательно</i></span>
+                                <textarea name="activity" maxlength="500" rows="4" placeholder="Например: оценка ответов модели на данных проекта"></textarea>
+                                <small class="counter"><span id="deepinfra-activity-count">0</span>/500</small>
+                            </label>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="form-section" aria-labelledby="deepinfra-access-title">
+                    <div class="section-content field-wide">
+                        <h2 id="deepinfra-access-title">Модель, срок и лимит</h2>
+                        <div class="field-grid">
+                            <label class="field field-wide">
+                                <span>ID модели</span>
+                                <input name="model" type="text" maxlength="160" placeholder="provider/model" autocapitalize="none" spellcheck="false" required>
+                            </label>
+                            <label class="field field-wide">
+                                <span>Последний день доступа</span>
+                                <input name="access_term" type="date" required>
+                                <small>Доступ действует до конца указанного дня по UTC.</small>
+                            </label>
+                            <label class="field field-wide">
+                                <span>Максимальная сумма в месяц, USD</span>
+                                <input name="monthly_limit" type="text" inputmode="decimal" maxlength="12" placeholder="10.00" required>
+                            </label>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="form-section" aria-labelledby="deepinfra-recommender-title">
+                    <div class="section-content field-wide">
+                        <h2 id="deepinfra-recommender-title">Рекомендатель</h2>
+                        <p class="section-hint">Выберите того, кто согласует заявку.</p>
+                        <div id="deepinfra-recommenders" class="server-grid"></div>
+                    </div>
+                </section>
+
+                <div id="deepinfra-error" class="form-error" role="alert" hidden></div>
+
+                <div class="submit-dock">
+                    <button class="submit-button" type="submit">
+                        <span>Отправить заявку</span>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                    </button>
+                </div>
+            </form>
+        </template>
     </main>
-    <script src="server-form.js?v=access-cleanup-20261001"></script>
+    <script src="server-form.js?v=deepinfra-20261210"></script>
 </body>
 </html>
