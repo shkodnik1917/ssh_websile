@@ -211,25 +211,17 @@ class SshProvisioner:
             ):
                 raise ProvisioningError("invalid ipavlov application")
             completed = self._run_ipavlov(["add", username, full_name], timeout=120)
-            created = True
             if completed.returncode != 0:
-                # Account already in the brainlab pool (repeat request, or a prior
-                # partial failure): reissue a password with reset instead of a hard
-                # error, so provisioning is idempotent.
-                if "already exists" in completed.stderr:
-                    completed = self._run_ipavlov(["reset", username], timeout=120)
-                    created = False
-                if completed.returncode != 0:
-                    raise ProvisioningError(
-                        f"ipavlov: {_helper_failure(completed.stderr, completed.returncode)}"
-                    )
+                raise ProvisioningError(
+                    f"ipavlov: {_helper_failure(completed.stderr, completed.returncode)}"
+                )
             return ProvisionedAccess(
                 host="ipavlov",
                 username=username,
                 password=self._ipavlov_password(completed.stdout),
                 connection=IPAVLOV_CONNECTION.format(user=username),
                 group_url="",
-                created=created,
+                created=True,
             )
         if host == "alibaba_ascend":
             if (

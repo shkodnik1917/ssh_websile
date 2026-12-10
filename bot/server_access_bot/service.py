@@ -257,27 +257,36 @@ class AccessService:
             )
         ]
         username = application.server_username
-        # Every server request is approved by a person first, so an account that
-        # already sits in the FreeIPA brainlab pool is the applicant's, not a
-        # collision: ipavlov reissues its password, and on vv_h200 it is the
-        # very same account. The nick check stays for local-account hosts.
-        vv_via_freeipa = False
+        user_id = application.telegram_user_id
+        existing_ipavlov = False
         if "vv_h200" in missing_hosts:
-            if self.storage.has_access(
-                application.telegram_user_id, "ipavlov"
-            ) or not self.provisioner.username_available("ipavlov", username):
-                vv_via_freeipa = True
-            elif "ipavlov" in application.servers:
-                # The ipavlov step creates the account, unless someone else's
-                # local VV account already holds the nick.
-                vv_via_freeipa = self.provisioner.username_available(
-                    "vv_h200", username
+            existing_ipavlov = self.ipavlov_username_for(user_id) == username
+            if not existing_ipavlov:
+                registry = self.storage.registry_match_for(user_id)
+                existing_ipavlov = (
+                    registry is not None
+                    and registry.server_username == username
+                    and "ipavlov" in registry.servers
+                    and self.storage.telegram_user_id_for_host_server_username(
+                        "ipavlov", username
+                    ) == user_id
                 )
+        new_ipavlov = "ipavlov" in missing_hosts
+        check_ipavlov_name = new_ipavlov or (
+            "vv_h200" in missing_hosts and not existing_ipavlov
+        )
+        if check_ipavlov_name and not self.provisioner.username_available(
+            "ipavlov", username
+        ):
+            raise ValidationError(
+                "Этот ник уже занят в FreeIPA. Если это ваша учётка, "
+                "попросите администратора привязать её к вашему профилю."
+            )
         unavailable = [
             host
             for host in missing_hosts
             if host != "ipavlov"
-            and not (host == "vv_h200" and vv_via_freeipa)
+            and not (host == "vv_h200" and existing_ipavlov)
             and not self.provisioner.username_available(host, username)
         ]
         if unavailable:
@@ -289,7 +298,7 @@ class AccessService:
         self.storage.save_application(application)
         result = []
         for host in missing_hosts:
-            if host == "vv_h200" and vv_via_freeipa:
+            if host == "vv_h200" and (existing_ipavlov or new_ipavlov):
                 # No local useradd: it races the LDAP sync and would shadow the
                 # FreeIPA user. The password is the ipavlov one.
                 access = ProvisionedAccess(
@@ -320,3 +329,18 @@ class AccessService:
 
     def credentials_for(self, telegram_user_id: int) -> list[ProvisionedAccess]:
         return self.storage.credentials_for(telegram_user_id)
+
+    def ipavlov_username_for(self, telegram_user_id: int) -> str | None:
+        username = next(
+            (
+                access.username
+                for access in self.credentials_for(telegram_user_id)
+                if access.host == "ipavlov"
+            ),
+            None,
+        )
+        if username and self.storage.telegram_user_id_for_host_server_username(
+            "ipavlov", username
+        ) == telegram_user_id:
+            return username
+        return None

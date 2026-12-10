@@ -241,6 +241,22 @@ def test_ipavlov_provision_creates_freeipa_account_and_hides_password_from_argv(
     ]
 
 
+def test_ipavlov_creation_never_reissues_password_for_existing_account() -> None:
+    calls: list[list[str]] = []
+
+    def run(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 4, "", "ERROR: user already exists")
+
+    with pytest.raises(ProvisioningError, match="already exists"):
+        SshProvisioner(run=run, ipa_password="fixture").provision(
+            "ipavlov", "alice", full_name="Alice Example"
+        )
+
+    assert len(calls) == 1
+    assert " add alice " in calls[0][-1]
+
+
 def test_ipavlov_username_available_reads_helper_exit_code() -> None:
     def run_free(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
         return subprocess.CompletedProcess(command, 0, "", "")
