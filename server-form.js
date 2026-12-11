@@ -275,6 +275,17 @@
         document.getElementById("form-title").textContent = "Другие провайдеры";
         document.title = "BRAIn Lab — подписки";
         const fields = form.elements;
+        const productSelect = fields.namedItem("product");
+        const otherProvider = fields.namedItem("other_provider");
+        const tariff = fields.namedItem("tariff");
+        const expanded = urlParameters.get("subscription_version") === "2";
+        if (expanded) {
+            for (const [value, label] of [
+                ["claude", "Claude"], ["grok", "Grok"], ["kimi", "Kimi"], ["other", "Другой провайдер"],
+            ]) {
+                productSelect.add(new Option(label, value));
+            }
+        }
         const lead = fields.namedItem("lead_id");
         const paymentDate = fields.namedItem("paid_on");
         const term = fields.namedItem("term_months");
@@ -308,10 +319,17 @@
         }
 
         function updateFields() {
-            const product = fields.namedItem("product").value;
+            const product = productSelect.value;
             const mode = fields.namedItem("mode").value;
             const yearly = term.querySelector('[value="12"]');
-            yearly.disabled = product !== "perplexity";
+            yearly.disabled = !product || product === "chatgpt";
+            otherProvider.required = expanded && product === "other";
+            otherProvider.disabled = !otherProvider.required;
+            otherProvider.closest("label").hidden = otherProvider.disabled;
+            tariff.required = expanded && ["claude", "grok", "kimi", "other"].includes(product);
+            tariff.disabled = !tariff.required;
+            tariff.closest("label").hidden = tariff.disabled;
+            tariff.placeholder = product === "grok" ? "Например, SuperGrok" : "Например, Pro";
             if (yearly.disabled) term.value = "1";
             card.hidden = mode !== "help";
             for (const input of card.querySelectorAll("input")) input.disabled = card.hidden;
@@ -345,8 +363,14 @@
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             if (submit.disabled || !form.reportValidity()) return;
-            const payload = Object.fromEntries(new FormData(form));
-            if (payload.mode === "help" && !payload.account_email.trim() && !payload.account_nick.trim()) {
+            const payload = Object.fromEntries(
+                Array.from(new FormData(form), ([key, value]) => [key, value.trim()]),
+            );
+            if (tariff.required && !payload.tariff || otherProvider.required && !payload.other_provider) {
+                showError("Укажите название провайдера и тариф.");
+                return;
+            }
+            if (payload.mode === "help" && !payload.account_email && !payload.account_nick) {
                 showError("Укажите почту или ник аккаунта.");
                 return;
             }
