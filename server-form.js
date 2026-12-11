@@ -6,8 +6,9 @@
         ? telegram.CloudStorage
         : null;
     const urlParameters = new URLSearchParams(window.location.search);
-    if (urlParameters.get("kind") === "deepinfra") {
-        initDeepInfraForm();
+    const provider = urlParameters.get("kind");
+    if (provider === "deepinfra" || provider === "openrouter") {
+        initModelForm(provider);
         return;
     }
     const form = document.getElementById("server-form");
@@ -263,12 +264,15 @@
         telegram.sendData(data);
     });
 
-    function initDeepInfraForm() {
+    function initModelForm(provider) {
+        const isOpenRouter = provider === "openrouter";
+        const title = isOpenRouter ? "OpenRouter" : "DeepInfra";
         const template = document.getElementById("deepinfra-template");
         const form = template.content.firstElementChild.cloneNode(true);
         document.getElementById("server-form").replaceWith(form);
-        document.getElementById("form-title").textContent = "Доступ к DeepInfra";
-        document.title = "BRAIn Lab — доступ к DeepInfra";
+        document.getElementById("form-title").textContent = "Доступ к " + title;
+        document.title = "BRAIn Lab — доступ к " + title;
+        form.querySelector("#deepinfra-recommender-title").textContent = "Рекомендатель";
 
         const fields = ["project", "activity", "model", "access_term", "monthly_limit"];
         const activity = form.elements.namedItem("activity");
@@ -280,7 +284,7 @@
         const formError = form.querySelector("#deepinfra-error");
         const submitButton = form.querySelector("button[type=submit]");
         const today = new Date().toISOString().slice(0, 10);
-        const draftKey = "brainlab_deepinfra_request_v1";
+        const draftKey = "brainlab_" + provider + "_request_v1";
         let touched = false;
 
         telegram?.ready();
@@ -288,9 +292,16 @@
         accessTerm.min = today;
 
         if (urlParameters.get("recommender_version") !== "2") {
-            showError("Список рекомендателей обновился. Закройте эту форму и откройте /deepinfra в боте.");
+            showError("Список рекомендателей обновился. Закройте эту форму и откройте /" + provider + " в боте.");
             form.replaceChildren(formError);
             return;
+        }
+
+        if (isOpenRouter) {
+            const catalogLink = model.parentElement.querySelector("a");
+            catalogLink.href = "https://openrouter.ai/models";
+            catalogLink.textContent = "каталога моделей OpenRouter";
+            modelCatalogSuggestions(model);
         }
 
         let choices;
@@ -386,7 +397,10 @@
                 return;
             }
             const payload = fieldValues();
-            model.setCustomValidity(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(payload.model)
+            const modelPattern = isOpenRouter
+                ? /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(?::[A-Za-z0-9._-]+)?$/
+                : /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+            model.setCustomValidity(modelPattern.test(payload.model) && !(isOpenRouter && payload.model.startsWith("openrouter/"))
                 ? "" : "Укажите ID модели в формате provider/model.");
             monthlyLimit.setCustomValidity(/^[0-9]{1,9}(?:[.,][0-9]{1,2})?$/.test(payload.monthly_limit)
                 && Number(payload.monthly_limit.replace(",", ".")) > 0
@@ -397,7 +411,7 @@
             }
             const data = JSON.stringify({
                 version: 1,
-                kind: "deepinfra_request",
+                kind: provider + "_request",
                 ...payload,
                 recommender_id: Number(recommenders.querySelector("input:checked").value),
             });
@@ -418,5 +432,37 @@
             submitButton.querySelector("span").textContent = "Отправляю…";
             telegram.sendData(data);
         });
+    }
+
+    async function modelCatalogSuggestions(input) {
+        try {
+            const response = await fetch("https://openrouter.ai/api/v1/models", {
+                credentials: "omit",
+                referrerPolicy: "no-referrer",
+            });
+            if (!response.ok) {
+                return;
+            }
+            const { data } = await response.json();
+            if (!Array.isArray(data)) {
+                return;
+            }
+            const list = document.createElement("datalist");
+            list.id = "openrouter-models";
+            const ids = data.map((item) => item?.id).filter((id) =>
+                typeof id === "string" && !id.startsWith("openrouter/")
+            );
+            for (const id of [...new Set(ids)].sort()) {
+                const option = document.createElement("option");
+                option.value = id;
+                list.append(option);
+            }
+            if (list.children.length) {
+                input.after(list);
+                input.setAttribute("list", list.id);
+            }
+        } catch {
+            // The catalog link and manual model ID still work.
+        }
     }
 })();
