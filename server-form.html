@@ -201,19 +201,23 @@
                 <section class="form-section" aria-labelledby="subscription-title">
                     <div class="section-content field-wide">
                         <h2 id="subscription-title">Подписка</h2>
-                        <div class="server-grid" role="group" aria-label="Провайдер">
-                            <label class="server-card">
-                                <input type="radio" name="product" value="chatgpt" required>
-                                <span class="server-check" aria-hidden="true">✓</span>
-                                <b>ChatGPT Plus</b>
-                            </label>
-                            <label class="server-card">
-                                <input type="radio" name="product" value="perplexity" required>
-                                <span class="server-check" aria-hidden="true">✓</span>
-                                <b>Perplexity Pro</b>
-                            </label>
-                        </div>
                         <div class="field-grid">
+                            <label class="field field-wide">
+                                <span>Провайдер</span>
+                                <select name="product" required>
+                                    <option value="">Выберите провайдера</option>
+                                    <option value="chatgpt">ChatGPT Plus</option>
+                                    <option value="perplexity">Perplexity Pro</option>
+                                </select>
+                            </label>
+                            <label class="field field-wide" id="subscription-provider" hidden>
+                                <span>Название провайдера</span>
+                                <input name="other_provider" type="text" maxlength="60" disabled>
+                            </label>
+                            <label class="field field-wide" id="subscription-tariff" hidden>
+                                <span>Тариф</span>
+                                <input name="tariff" type="text" maxlength="60" placeholder="Например, Pro" disabled>
+                            </label>
                             <label class="field">
                                 <span>Сумма за весь период</span>
                                 <input type="text" name="amount" inputmode="decimal" maxlength="10" pattern="[0-9]{1,7}([.,][0-9]{1,2})?" placeholder="20.00" required>
@@ -293,6 +297,6 @@
             </form>
         </template>
     </main>
-    <script src="server-form.js?v=cabinet-20261211"></script>
+    <script src="server-form.js?v=providers-20261211"></script>
 </body>
 </html>
