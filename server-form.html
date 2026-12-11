@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <title>BRAIn Lab — доступы</title>
-    <link rel="stylesheet" href="access-form.css?v=deepinfra-lead-20261210">
+    <link rel="stylesheet" href="access-form.css?v=cabinet-20261211">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -111,8 +111,8 @@
                         </label>
                     </div>
                     <p class="section-hint"><b>Alibaba:</b> если VPN для H200 уже настроен, используйте его. Иначе пришлите ФИО и физтеховскую почту <a href="https://t.me/undef1ne5">@undef1ne5</a> и дождитесь письма от <code>helpdesk02@vkusvill.ru</code>. Alibaba можно выбрать вместе с другими серверами: её одобряет администратор, остальные выдаются как обычно.</p>
-                    <p class="section-hint"><b>Кластер BrainLab:</b> паролей нет. Загрузите публичный SSH-ключ кнопкой «🔑 SSH-ключи» в меню бота, до заявки или после: он установится на сервер сам.</p>
-                    <p class="section-hint">Доступ к базе знаний MCP оформляется отдельно: кнопка «🧠 База знаний MCP» в меню бота.</p>                    <p class="field-error" id="servers-error" role="alert"></p>
+                    <p class="section-hint"><b>Кластер BrainLab:</b> паролей нет. Загрузите публичный SSH-ключ кнопкой «🔑 SSH-ключи» в разделе GPU-серверов, до заявки или после: он установится на сервер сам.</p>
+                    <p class="section-hint">Доступ к базе знаний MCP оформляется отдельно: кнопка «🧠 База знаний MCP» в разделе GitLab.</p>                    <p class="field-error" id="servers-error" role="alert"></p>
                 </div>
             </section>
 
@@ -196,7 +196,103 @@
                 </div>
             </form>
         </template>
+        <template id="subscription-template">
+            <form id="subscription-form">
+                <section class="form-section" aria-labelledby="subscription-title">
+                    <div class="section-content field-wide">
+                        <h2 id="subscription-title">Подписка</h2>
+                        <div class="server-grid" role="group" aria-label="Провайдер">
+                            <label class="server-card">
+                                <input type="radio" name="product" value="chatgpt" required>
+                                <span class="server-check" aria-hidden="true">✓</span>
+                                <b>ChatGPT Plus</b>
+                            </label>
+                            <label class="server-card">
+                                <input type="radio" name="product" value="perplexity" required>
+                                <span class="server-check" aria-hidden="true">✓</span>
+                                <b>Perplexity Pro</b>
+                            </label>
+                        </div>
+                        <div class="field-grid">
+                            <label class="field">
+                                <span>Сумма за весь период</span>
+                                <input type="text" name="amount" inputmode="decimal" maxlength="10" pattern="[0-9]{1,7}([.,][0-9]{1,2})?" placeholder="20.00" required>
+                            </label>
+                            <label class="field">
+                                <span>Валюта</span>
+                                <select name="currency" required>
+                                    <option value="">Выберите</option>
+                                    <option value="RUB">RUB</option>
+                                    <option value="USD">USD</option>
+                                    <option value="EUR">EUR</option>
+                                </select>
+                            </label>
+                            <label class="field field-wide">
+                                <span>Период подписки</span>
+                                <select name="term_months" required>
+                                    <option value="1">1 месяц</option>
+                                    <option value="12" disabled>12 месяцев</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                </section>
+                <section class="form-section" aria-labelledby="subscription-payment">
+                    <div class="section-content field-wide">
+                        <h2 id="subscription-payment">Оплата</h2>
+                        <div class="server-grid" role="group" aria-label="Способ оплаты">
+                            <label class="server-card">
+                                <input type="radio" name="mode" value="help" required>
+                                <span class="server-check" aria-hidden="true">✓</span>
+                                <b>Нужна помощь</b><small>Вова получит заявку после согласования</small>
+                            </label>
+                            <label class="server-card">
+                                <input type="radio" name="mode" value="self" required>
+                                <span class="server-check" aria-hidden="true">✓</span>
+                                <b>Уже оплачено</b><small>Приложите чек в чате с ботом</small>
+                            </label>
+                        </div>
+                        <label class="field" id="subscription-date" hidden>
+                            <span>Дата оплаты</span>
+                            <input type="date" name="paid_on" disabled>
+                        </label>
+                        <div id="subscription-account" class="field-grid" hidden>
+                            <p class="section-hint field-wide">Укажите почту или ник аккаунта. Вова увидит контакт после согласования.</p>
+                            <label class="field field-wide">
+                                <span>Почта аккаунта</span>
+                                <input type="email" name="account_email" maxlength="254" inputmode="email" autocomplete="off" disabled>
+                            </label>
+                            <label class="field">
+                                <span>Ник аккаунта</span>
+                                <input type="text" name="account_nick" maxlength="80" autocomplete="off" disabled>
+                            </label>
+                            <label class="field">
+                                <span>Регион <i>необязательно</i></span>
+                                <input type="text" name="account_region" maxlength="80" autocomplete="off" disabled>
+                            </label>
+                        </div>
+                    </div>
+                </section>
+                <section class="form-section" aria-labelledby="subscription-approval">
+                    <div class="section-content field-wide">
+                        <h2 id="subscription-approval">Согласование</h2>
+                        <label class="field">
+                            <span>Рекомендатель</span>
+                            <select name="lead_id" required><option value="">Выберите рекомендателя</option></select>
+                        </label>
+                        <label class="field">
+                            <span>Для какой задачи <i>необязательно</i></span>
+                            <textarea name="purpose" maxlength="240" rows="2"></textarea>
+                        </label>
+                    </div>
+                </section>
+                <div class="form-error" id="subscription-error" role="alert" hidden></div>
+                <div class="submit-dock">
+                    <button class="submit-button" type="submit"><span>Отправить заявку</span></button>
+                </div>
+            </form>
+        </template>
     </main>
-    <script src="server-form.js?v=openrouter-20261211"></script>
+    <script src="server-form.js?v=cabinet-20261211"></script>
 </body>
 </html>

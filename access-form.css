@@ -567,8 +567,8 @@ textarea {
 .mcp-options[hidden], .form-section[hidden] { display: none; }
 .mcp-options p { margin: 14px 0; color: var(--text); font-size: 13px; line-height: 1.6; }
 .mcp-options a { color: var(--accent); font-size: 13px; text-underline-offset: 3px; }
-.mcp-options select, #deepinfra-form select { width: 100%; min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
-.mcp-options select:focus-visible, #deepinfra-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mcp-options select, #deepinfra-form select, #subscription-form select { width: 100%; min-width: 0; padding: 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
+.mcp-options select:focus-visible, #deepinfra-form select:focus-visible, #subscription-form select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* SSH keys page */
 .key-list { display: grid; gap: 9px; margin: 14px 0 0; padding: 0; list-style: none; }
@@ -587,3 +587,11 @@ textarea {
 .key-list:empty { display: none; }
 #keys-form :not(h2) + .section-hint { margin: 12px 0 0; }
 #keys-form .field-error:empty { display: none; }
+
+#subscription-form [hidden] { display: none; }
+#subscription-form .server-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+#subscription-form .server-card { min-height: 76px; padding-top: 37px; }
+#subscription-form .field + .field { margin-top: 12px; }
+#subscription-form .field-grid .field { margin-top: 0; }
+#subscription-account { padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+#subscription-account .section-hint { margin: 0; }

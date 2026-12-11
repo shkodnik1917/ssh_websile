@@ -7,6 +7,10 @@
         : null;
     const urlParameters = new URLSearchParams(window.location.search);
     const provider = urlParameters.get("kind");
+    if (provider === "subscription") {
+        initSubscriptionForm();
+        return;
+    }
     if (provider === "deepinfra" || provider === "openrouter") {
         initModelForm(provider);
         return;
@@ -264,6 +268,120 @@
         telegram.sendData(data);
     });
 
+    function initSubscriptionForm() {
+        const template = document.getElementById("subscription-template");
+        const form = template.content.firstElementChild.cloneNode(true);
+        document.getElementById("server-form").replaceWith(form);
+        document.getElementById("form-title").textContent = "Другие провайдеры";
+        document.title = "BRAIn Lab — подписки";
+        const fields = form.elements;
+        const lead = fields.namedItem("lead_id");
+        const paymentDate = fields.namedItem("paid_on");
+        const term = fields.namedItem("term_months");
+        const card = form.querySelector("#subscription-account");
+        const errorBox = form.querySelector("#subscription-error");
+        const submit = form.querySelector("button[type=submit]");
+        const leadKey = "brainlab_subscription_recommender_v1";
+        let leadTouched = false;
+
+        telegram?.ready();
+        telegram?.expand();
+        try {
+            const options = JSON.parse(urlParameters.get("recommenders") || "[]");
+            for (const option of options) {
+                if (Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string") {
+                    lead.add(new Option(option.label, String(option.id)));
+                }
+            }
+        } catch {
+            // The bot supplies the eligible approvers each time the form opens.
+        }
+        if (lead.options.length < 2) {
+            showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
+            submit.disabled = true;
+            return;
+        }
+
+        function showError(text) {
+            errorBox.textContent = text;
+            errorBox.hidden = !text;
+        }
+
+        function updateFields() {
+            const product = fields.namedItem("product").value;
+            const mode = fields.namedItem("mode").value;
+            const yearly = term.querySelector('[value="12"]');
+            yearly.disabled = product !== "perplexity";
+            if (yearly.disabled) term.value = "1";
+            card.hidden = mode !== "help";
+            for (const input of card.querySelectorAll("input")) input.disabled = card.hidden;
+            const dateRow = paymentDate.closest("label");
+            dateRow.hidden = mode !== "self";
+            paymentDate.required = !dateRow.hidden;
+            paymentDate.disabled = dateRow.hidden;
+        }
+
+        function chooseLead(ids) {
+            if (leadTouched) return;
+            const choice = [...lead.options].find((option) => ids.includes(option.value));
+            if (choice) lead.value = choice.value;
+        }
+
+        cloudStorage?.getItem(leadKey, (error, value) => {
+            if (!error && value && [...lead.options].some((option) => option.value === value)) {
+                chooseLead([value]);
+            } else {
+                loadProfileRecommenders(chooseLead);
+            }
+        });
+        lead.addEventListener("change", () => {
+            leadTouched = true;
+            if (lead.value) cloudStorage?.setItem(leadKey, lead.value);
+        });
+        form.addEventListener("input", () => showError(""));
+        form.addEventListener("change", updateFields);
+        updateFields();
+
+        form.addEventListener("submit", (event) => {
+            event.preventDefault();
+            if (submit.disabled || !form.reportValidity()) return;
+            const payload = Object.fromEntries(new FormData(form));
+            if (payload.mode === "help" && !payload.account_email.trim() && !payload.account_nick.trim()) {
+                showError("Укажите почту или ник аккаунта.");
+                return;
+            }
+            const data = JSON.stringify({
+                ...payload,
+                version: 1, kind: "subscription_request", lead_id: Number(lead.value),
+                term_months: Number(term.value),
+            });
+            if (!telegram?.sendData) {
+                showError("Откройте эту форму кнопкой внутри Telegram-бота.");
+                return;
+            }
+            if (new TextEncoder().encode(data).length > 4096) {
+                showError("Сократите текст заявки и отправьте её снова.");
+                return;
+            }
+            cloudStorage?.setItem(leadKey, lead.value);
+            submit.disabled = true;
+            submit.querySelector("span").textContent = "Отправляю…";
+            telegram.sendData(data);
+        });
+    }
+
+    function loadProfileRecommenders(apply) {
+        cloudStorage?.getItem("brainlab_server_access_profile_v1", (error, rawDraft) => {
+            if (error || !rawDraft) return;
+            try {
+                const { recommender_ids: ids } = JSON.parse(rawDraft);
+                if (Array.isArray(ids)) apply(ids.map(String));
+            } catch {
+                // Older clients may have an empty draft.
+            }
+        });
+    }
+
     function initModelForm(provider) {
         const isOpenRouter = provider === "openrouter";
         const title = isOpenRouter ? "OpenRouter" : "DeepInfra";
@@ -346,13 +464,16 @@
         }
 
         cloudStorage?.getItem(draftKey, (error, rawDraft) => {
-            if (touched || error || !rawDraft) {
+            if (touched) return;
+            let draft;
+            if (error || !rawDraft) {
+                preferProfileRecommender();
                 return;
             }
-            let draft;
             try {
                 draft = JSON.parse(rawDraft);
             } catch {
+                preferProfileRecommender();
                 return;
             }
             for (const field of fields) {
@@ -360,14 +481,26 @@
                     form.elements.namedItem(field).value = draft[field];
                 }
             }
-            for (const choice of recommenders.querySelectorAll("input:enabled")) {
-                if (Number(choice.value) === draft?.recommender_id) {
-                    choice.checked = true;
-                    break;
-                }
+            const saved = [...recommenders.querySelectorAll("input:enabled")].find(
+                (choice) => Number(choice.value) === draft?.recommender_id,
+            );
+            if (saved) {
+                saved.checked = true;
+            } else {
+                preferProfileRecommender();
             }
             activityCount.textContent = String(activity.value.length);
         });
+
+        function preferProfileRecommender() {
+            loadProfileRecommenders((ids) => {
+                if (touched) return;
+                const preferredChoice = [...recommenders.querySelectorAll("input:enabled")].find(
+                    (choice) => ids.includes(choice.value),
+                );
+                if (preferredChoice) preferredChoice.checked = true;
+            });
+        }
 
         function fieldValues() {
             return Object.fromEntries(fields.map((field) => [field, form.elements.namedItem(field).value.trim()]));
