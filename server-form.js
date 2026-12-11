@@ -287,6 +287,12 @@
         telegram?.expand();
         accessTerm.min = today;
 
+        if (urlParameters.get("recommender_version") !== "2") {
+            showError("Список рекомендателей обновился. Закройте эту форму и откройте /deepinfra в боте.");
+            form.replaceChildren(formError);
+            return;
+        }
+
         let choices;
         try {
             choices = JSON.parse(urlParameters.get("rec") || "[]");
@@ -296,27 +302,23 @@
         choices = Array.isArray(choices) ? choices.filter((choice) =>
             Number.isSafeInteger(choice?.id) && choice.id > 0 && typeof choice.label === "string"
         ) : [];
-        // Older Telegram keyboards included extra contacts only for the lead field.
-        const leadOnly = new Set((urlParameters.get("lead_only") || "").split(","));
         const preferred = urlParameters.get("preferred");
         for (const choice of choices) {
-            if (leadOnly.has(String(choice.id))) {
-                continue;
-            }
             const card = document.createElement("label");
             card.className = "server-card";
             const input = document.createElement("input");
             input.type = "radio";
             input.name = "recommender_id";
             input.value = String(choice.id);
-            input.required = true;
-            input.checked = input.value === preferred;
+            input.disabled = choice.is_applicant === true;
+            input.required = !input.disabled;
+            input.checked = !input.disabled && input.value === preferred;
             const check = document.createElement("span");
             check.className = "server-check";
             check.setAttribute("aria-hidden", "true");
             check.textContent = "✓";
             const name = document.createElement("b");
-            name.textContent = choice.label;
+            name.textContent = input.disabled ? choice.label + " (вы)" : choice.label;
             card.append(input, check, name);
             recommenders.append(card);
         }
@@ -326,7 +328,7 @@
             formError.hidden = !text;
         }
 
-        if (!recommenders.childElementCount) {
+        if (!recommenders.querySelector("input:enabled")) {
             showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
             submitButton.disabled = true;
             return;
@@ -347,7 +349,7 @@
                     form.elements.namedItem(field).value = draft[field];
                 }
             }
-            for (const choice of recommenders.querySelectorAll("input")) {
+            for (const choice of recommenders.querySelectorAll("input:enabled")) {
                 if (Number(choice.value) === draft?.recommender_id) {
                     choice.checked = true;
                     break;
