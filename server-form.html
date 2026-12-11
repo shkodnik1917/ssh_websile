@@ -148,14 +148,6 @@
                                 <input name="project" type="text" maxlength="160" required>
                             </label>
                             <label class="field field-wide">
-                                <span>Лид проекта</span>
-                                <input name="lead" type="text" maxlength="160" required>
-                                <select name="lead_id" required disabled hidden>
-                                    <option value="" selected disabled>Выберите лида</option>
-                                </select>
-                                <small>Лид руководит проектом. Рекомендатель отдельно согласует доступ и месячный лимит. Если это один человек, выберите его в обоих полях.</small>
-                            </label>
-                            <label class="field field-wide">
                                 <span>Что планируете делать <i>необязательно</i></span>
                                 <textarea name="activity" maxlength="500" rows="4" placeholder="Например: оценка ответов модели на данных проекта"></textarea>
                                 <small class="counter"><span id="deepinfra-activity-count">0</span>/500</small>
@@ -205,6 +197,6 @@
             </form>
         </template>
     </main>
-    <script src="server-form.js?v=deepinfra-lead-20261210"></script>
+    <script src="server-form.js?v=deepinfra-no-lead-20261211"></script>
 </body>
 </html>
