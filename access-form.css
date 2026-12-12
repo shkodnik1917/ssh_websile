@@ -595,3 +595,95 @@ textarea {
 #subscription-form .field-grid .field { margin-top: 0; }
 #subscription-account { padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
 #subscription-account .section-hint { margin: 0; }
+
+
+.receipt-slot {
+    margin-top: 16px;
+}
+
+.receipt-files {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.receipt-files legend {
+    margin-bottom: 8px;
+    padding: 0;
+    font-weight: 750;
+}
+
+.receipt-picker {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 52px;
+    padding: 8px 12px;
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface));
+    border: 1px dashed var(--accent);
+    border-radius: 12px;
+    text-align: center;
+    cursor: pointer;
+}
+
+.receipt-picker input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    cursor: pointer;
+}
+
+.receipt-picker:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+.receipt-picker span {
+    font-weight: 700;
+    pointer-events: none;
+}
+
+.receipt-file-list {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.receipt-file-list li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 9px 6px 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+}
+
+.receipt-file-list li span {
+    overflow-wrap: anywhere;
+}
+
+.receipt-file-list button {
+    min-height: 38px;
+    padding: 4px 8px;
+    color: var(--accent);
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    cursor: pointer;
+}
+
+.receipt-success {
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    font-weight: 700;
+}

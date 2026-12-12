@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <title>BRAIn Lab — доступы</title>
-    <link rel="stylesheet" href="access-form.css?v=cabinet-20261211">
+    <link rel="stylesheet" href="access-form.css?v=receipts-20261212">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -253,13 +253,14 @@
                             <label class="server-card">
                                 <input type="radio" name="mode" value="self" required>
                                 <span class="server-check" aria-hidden="true">✓</span>
-                                <b>Уже оплачено</b><small>Приложите чек в чате с ботом</small>
+                                <b>Уже оплачено</b><small id="self-receipt-note">Приложите чек после заполнения формы</small>
                             </label>
                         </div>
                         <label class="field" id="subscription-date" hidden>
                             <span>Дата оплаты</span>
                             <input type="date" name="paid_on" disabled>
                         </label>
+                        <div class="receipt-slot" id="subscription-receipts" hidden></div>
                         <div id="subscription-account" class="field-grid" hidden>
                             <p class="section-hint field-wide">Укажите почту или ник аккаунта. Вова увидит контакт после согласования.</p>
                             <label class="field field-wide">
@@ -296,7 +297,51 @@
                 </div>
             </form>
         </template>
+        <template id="receipt-files-template">
+            <fieldset class="receipt-files">
+                <legend>Чеки</legend>
+                <label class="receipt-picker">
+                    <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.heic,.heif" multiple>
+                    <span>＋ Добавить фото или PDF</span>
+                </label>
+                <small class="section-hint">До 6 файлов, суммарно до 10 МБ. Закройте полные реквизиты карты.</small>
+                <ul class="receipt-file-list" aria-live="polite"></ul>
+            </fieldset>
+        </template>
+        <template id="receipt-payment-template">
+            <form id="receipt-payment-form">
+                <section class="form-section">
+                    <div class="section-content field-wide">
+                        <h2 class="receipt-product"></h2>
+                        <div class="field-grid">
+                            <label class="field">
+                                <span class="receipt-amount-label">Фактическая сумма</span>
+                                <input name="amount" type="text" inputmode="decimal" maxlength="10" pattern="[0-9]{1,7}([.,][0-9]{1,2})?" required>
+                            </label>
+                            <label class="field">
+                                <span>Дата оплаты</span>
+                                <input name="paid_on" type="date" required>
+                            </label>
+                        </div>
+                        <div class="receipt-slot"></div>
+                    </div>
+                </section>
+                <div class="form-error" role="alert" hidden></div>
+                <div class="submit-dock">
+                    <button class="submit-button" type="submit" disabled><span>Сохранить оплату</span></button>
+                </div>
+            </form>
+        </template>
+        <template id="receipt-view-template">
+            <section class="form-section">
+                <div class="section-content field-wide">
+                    <h2 class="receipt-product"></h2>
+                    <ul class="receipt-file-list"></ul>
+                    <div class="form-error" role="alert" hidden></div>
+                </div>
+            </section>
+        </template>
     </main>
-    <script src="server-form.js?v=providers-20261211"></script>
+    <script src="server-form.js?v=receipts-20261212"></script>
 </body>
 </html>
