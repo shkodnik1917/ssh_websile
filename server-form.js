@@ -7,6 +7,12 @@
         : null;
     const urlParameters = new URLSearchParams(window.location.search);
     const provider = urlParameters.get("kind");
+    const receiptApi = "https://93-175-31-112.sslip.io:9445/-/access-bot";
+    const receiptLimit = 10 * 1024 * 1024;
+    if (provider === "subscription_payment" || provider === "subscription_receipts") {
+        initReceiptPage(provider);
+        return;
+    }
     if (provider === "subscription") {
         initSubscriptionForm();
         return;
@@ -278,7 +284,9 @@
         const productSelect = fields.namedItem("product");
         const otherProvider = fields.namedItem("other_provider");
         const tariff = fields.namedItem("tariff");
-        const expanded = urlParameters.get("subscription_version") === "2";
+        const version = urlParameters.get("subscription_version");
+        const uploadEnabled = version === "3";
+        const expanded = version === "2" || uploadEnabled;
         if (expanded) {
             for (const [value, label] of [
                 ["claude", "Claude"], ["grok", "Grok"], ["kimi", "Kimi"], ["other", "Другой провайдер"],
@@ -294,6 +302,11 @@
         const submit = form.querySelector("button[type=submit]");
         const leadKey = "brainlab_subscription_recommender_v1";
         let leadTouched = false;
+        const receiptSlot = form.querySelector("#subscription-receipts");
+        const attachments = uploadEnabled ? initReceiptFiles(receiptSlot, showError) : null;
+        if (uploadEnabled) {
+            form.querySelector("#self-receipt-note").textContent = "Добавьте чеки в этой форме";
+        }
 
         telegram?.ready();
         telegram?.expand();
@@ -337,6 +350,7 @@
             dateRow.hidden = mode !== "self";
             paymentDate.required = !dateRow.hidden;
             paymentDate.disabled = dateRow.hidden;
+            receiptSlot.hidden = !uploadEnabled || mode !== "self";
         }
 
         function chooseLead(ids) {
@@ -360,7 +374,7 @@
         form.addEventListener("change", updateFields);
         updateFields();
 
-        form.addEventListener("submit", (event) => {
+        form.addEventListener("submit", async (event) => {
             event.preventDefault();
             if (submit.disabled || !form.reportValidity()) return;
             const payload = Object.fromEntries(
@@ -379,6 +393,16 @@
                 version: 1, kind: "subscription_request", lead_id: Number(lead.value),
                 term_months: Number(term.value),
             });
+            if (uploadEnabled) {
+                if (payload.mode === "self" && !attachments.length) {
+                    showError("Приложите хотя бы один чек.");
+                    return;
+                }
+                cloudStorage?.setItem(leadKey, lead.value);
+                await sendReceiptForm(form, submit, showError, "/subscriptions", data,
+                    payload.mode === "self" ? attachments : []);
+                return;
+            }
             if (!telegram?.sendData) {
                 showError("Откройте эту форму кнопкой внутри Telegram-бота.");
                 return;
@@ -392,6 +416,186 @@
             submit.querySelector("span").textContent = "Отправляю…";
             telegram.sendData(data);
         });
+    }
+
+    function initReceiptFiles(slot, showError) {
+        const control = document.getElementById("receipt-files-template").content.cloneNode(true);
+        slot.replaceChildren(control);
+        const input = slot.querySelector('input[type="file"]');
+        const list = slot.querySelector("ul");
+        const files = [];
+        const formatSize = (size) => new Intl.NumberFormat("ru", { maximumFractionDigits: 1 })
+            .format(size / 1024 / 1024) + " МБ";
+
+        function redraw() {
+            list.replaceChildren(...files.map((file, index) => {
+                const row = document.createElement("li");
+                const title = document.createElement("span");
+                title.textContent = file.name + " · " + formatSize(file.size);
+                const remove = document.createElement("button");
+                remove.type = "button";
+                remove.textContent = "Удалить";
+                remove.setAttribute("aria-label", "Удалить " + file.name);
+                remove.addEventListener("click", () => {
+                    files.splice(index, 1);
+                    showError("");
+                    redraw();
+                });
+                row.append(title, remove);
+                return row;
+            }));
+        }
+
+        input.addEventListener("change", () => {
+            const picked = [...input.files];
+            input.value = "";
+            if (picked.some((file) => !file.size || !/\.(pdf|jpg|jpeg|png|webp|heic|heif)$/i.test(file.name)
+                    && !/^(application\/pdf|image\/(jpeg|png|webp|heic|heif))$/i.test(file.type))) {
+                showError("Подойдут PDF, JPEG, PNG, WebP и HEIC.");
+                return;
+            }
+            const combined = [...files];
+            for (const file of picked) {
+                if (!combined.some((previous) => previous.name === file.name && previous.size === file.size
+                        && previous.lastModified === file.lastModified)) {
+                    combined.push(file);
+                }
+            }
+            if (combined.length > 6 || combined.reduce((total, file) => total + file.size, 0) > receiptLimit) {
+                showError("Можно приложить до 6 файлов размером до 10 МБ суммарно.");
+                return;
+            }
+            files.splice(0, files.length, ...combined);
+            showError("");
+            redraw();
+        });
+        return files;
+    }
+
+    async function receiptRequest(path, body) {
+        if (!telegram?.initData) throw new Error("Откройте форму из личного чата с ботом.");
+        let response;
+        try {
+            response = await fetch(receiptApi + path, {
+                method: body ? "POST" : "GET",
+                body,
+                credentials: "omit",
+                cache: "no-store",
+                headers: { "X-Telegram-Init-Data": telegram.initData },
+            });
+        } catch {
+            throw new Error("Сервер чеков сейчас недоступен. Попробуйте ещё раз.");
+        }
+        if (!response.ok) {
+            const details = await response.json().catch(() => null);
+            throw new Error(details?.error || "Не удалось сохранить данные. Попробуйте ещё раз.");
+        }
+        return response;
+    }
+
+    async function sendReceiptForm(form, submit, showError, path, payload, files) {
+        const body = new FormData();
+        body.set("payload", payload);
+        for (const file of files) body.append("receipt", file);
+        const caption = submit.querySelector("span");
+        const previous = caption.textContent;
+        const controls = [...form.querySelectorAll("input, select, textarea, button")].filter((control) => !control.disabled);
+        for (const control of controls) control.disabled = true;
+        caption.textContent = files.length ? "Загружаю чеки…" : "Отправляю…";
+        showError("");
+        try {
+            const { message } = await (await receiptRequest(path, body)).json();
+            const result = document.createElement("div");
+            result.className = "receipt-success";
+            result.setAttribute("role", "status");
+            result.textContent = message;
+            const close = document.createElement("button");
+            close.type = "button";
+            close.className = "submit-button";
+            close.textContent = "Готово";
+            close.addEventListener("click", () => telegram?.close());
+            form.replaceWith(result, close);
+        } catch (error) {
+            showError(error.message);
+            caption.textContent = previous;
+            for (const control of controls) control.disabled = false;
+        }
+    }
+
+    async function initReceiptPage(kind) {
+        const isPayment = kind === "subscription_payment";
+        const template = document.getElementById(isPayment ? "receipt-payment-template" : "receipt-view-template");
+        const panel = template.content.firstElementChild.cloneNode(true);
+        document.getElementById("server-form").replaceWith(panel);
+        const title = isPayment ? "Подтвердить оплату" : "Чеки";
+        document.getElementById("form-title").textContent = title;
+        document.title = title + " · BRAIn Lab";
+        telegram?.ready();
+        telegram?.expand();
+        const errorBox = panel.querySelector(".form-error");
+        const showError = (text) => {
+            errorBox.textContent = text;
+            errorBox.hidden = !text;
+        };
+        const id = urlParameters.get("request_id") || "";
+        if (!/^[A-Za-z0-9_-]{1,48}$/.test(id)) {
+            showError("Откройте заявку заново в боте.");
+            return;
+        }
+        const path = (isPayment ? "/payments/" : "/receipts/") + id;
+        try {
+            const summary = await (await receiptRequest(path)).json();
+            panel.querySelector(".receipt-product").textContent = summary.product;
+            if (isPayment) {
+                const submit = panel.querySelector("button[type=submit]");
+                const files = initReceiptFiles(panel.querySelector(".receipt-slot"), showError);
+                panel.querySelector(".receipt-amount-label").textContent = "Фактическая сумма, " + summary.currency;
+                panel.elements.namedItem("amount").placeholder = "До " + summary.maximum;
+                submit.disabled = false;
+                panel.addEventListener("submit", async (event) => {
+                    event.preventDefault();
+                    if (submit.disabled || !panel.reportValidity()) return;
+                    if (!files.length) {
+                        showError("Приложите хотя бы один чек.");
+                        return;
+                    }
+                    const payload = JSON.stringify(Object.fromEntries(new FormData(panel)));
+                    await sendReceiptForm(panel, submit, showError, path, payload, files);
+                });
+            } else {
+                const list = panel.querySelector("ul");
+                for (const [index, file] of summary.files.entries()) {
+                    const row = document.createElement("li");
+                    const name = document.createElement("span");
+                    name.textContent = file.name;
+                    const save = document.createElement("button");
+                    save.type = "button";
+                    save.textContent = "Скачать";
+                    save.addEventListener("click", async () => {
+                        save.disabled = true;
+                        showError("");
+                        try {
+                            const blob = await (await receiptRequest(path + "/" + index)).blob();
+                            const link = document.createElement("a");
+                            link.href = URL.createObjectURL(blob);
+                            link.download = file.name;
+                            document.body.append(link);
+                            link.click();
+                            link.remove();
+                            setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+                        } catch (error) {
+                            showError(error.message);
+                        } finally {
+                            save.disabled = false;
+                        }
+                    });
+                    row.append(name, save);
+                    list.append(row);
+                }
+            }
+        } catch (error) {
+            showError(error.message);
+        }
     }
 
     function loadProfileRecommenders(apply) {
