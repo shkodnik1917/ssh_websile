@@ -819,6 +819,7 @@
         const submitButton = form.querySelector("button[type=submit]");
         const today = new Date().toISOString().slice(0, 10);
         const draftKey = "brainlab_" + provider + "_request_v1";
+        const requestNonce = portal && !isOpenRouter ? globalThis.crypto?.randomUUID?.() : null;
         let touched = false;
 
         telegram?.ready();
@@ -981,7 +982,10 @@
             submitButton.querySelector("span").textContent = "Отправляю…";
             if (portal) {
                 try {
-                    const { message } = await portal.submit({ action: "new", form: JSON.parse(data) });
+                    const { message } = await portal.submit({
+                        action: "new", form: JSON.parse(data),
+                        ...(requestNonce ? { request_nonce: requestNonce } : {}),
+                    });
                     form.hidden = true;
                     await portal.reload(message);
                 } catch (error) {
