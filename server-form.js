@@ -18,7 +18,11 @@
         return;
     }
     if (provider === "deepinfra" || provider === "openrouter") {
-        initModelForm(provider);
+        if (urlParameters.get("keys") === "1") {
+            initModelKeys(provider);
+        } else {
+            initModelForm(provider);
+        }
         return;
     }
     const form = document.getElementById("server-form");
@@ -484,7 +488,7 @@
                 headers: { "X-Telegram-Init-Data": telegram.initData },
             });
         } catch {
-            throw new Error("Сервер чеков сейчас недоступен. Попробуйте ещё раз.");
+            throw new Error("Сервис сейчас недоступен. Попробуйте ещё раз.");
         }
         if (!response.ok) {
             const details = await response.json().catch(() => null);
@@ -610,13 +614,156 @@
         });
     }
 
-    function initModelForm(provider) {
+    async function initModelKeys(provider) {
+        const title = provider === "openrouter" ? "OpenRouter" : "DeepInfra";
+        const path = "/models/" + provider;
+        const template = document.getElementById("model-keys-template");
+        const root = template.content.firstElementChild.cloneNode(true);
+        document.getElementById("server-form").replaceWith(root);
+        document.getElementById("form-title").textContent = title;
+        document.title = "BRAIn Lab · " + title;
+        telegram?.ready();
+        telegram?.expand();
+
+        const result = root.querySelector(".model-keys-result");
+        const cards = root.querySelector(".model-keys-list");
+        const actions = root.querySelector(".model-keys-actions");
+        const mount = root.querySelector(".model-keys-mount");
+        const date = (seconds) => new Date(seconds * 1000).toLocaleDateString("ru-RU", { timeZone: "UTC" });
+        const usd = (cents) => (cents / 100).toLocaleString("ru-RU", {
+            style: "currency", currency: "USD", currencyDisplay: "code",
+        });
+        const text = (tag, value, className = "") => {
+            const node = document.createElement(tag);
+            node.textContent = value;
+            if (className) node.className = className;
+            return node;
+        };
+        function button(label, action) {
+            const element = text("button", label, "model-key-button");
+            element.type = "button";
+            element.addEventListener("click", action);
+            return element;
+        }
+        async function submit(data) {
+            return (await receiptRequest(path, JSON.stringify(data))).json();
+        }
+        async function keyAction(element) {
+            element.disabled = true;
+            try {
+                const { message } = await submit({ action: "key" });
+                await reload(message);
+            } catch (error) {
+                result.textContent = error.message;
+                element.disabled = false;
+            }
+        }
+        function extensionForm(data) {
+            const form = root.querySelector("template").content.firstElementChild.cloneNode(true);
+            const select = form.elements.namedItem("recommender_id");
+            for (const choice of data.recommenders) {
+                select.add(new Option(choice.label, String(choice.id)));
+            }
+            if (data.preferred.length && data.recommenders.some((item) => item.id === data.preferred[0])) {
+                select.value = String(data.preferred[0]);
+            }
+            const catalog = form.querySelector("a");
+            catalog.href = provider === "openrouter" ? "https://openrouter.ai/models" : "https://deepinfra.com/models";
+            const send = form.querySelector("button");
+            form.addEventListener("submit", async (event) => {
+                event.preventDefault();
+                if (send.disabled) return;
+                const models = form.elements.namedItem("models").value.split(/[\n,]+/).map((value) => value.trim()).filter(Boolean);
+                if (models.length < 1 || models.length > 6) {
+                    result.textContent = "Укажите от одной до шести моделей.";
+                    return;
+                }
+                send.disabled = true;
+                try {
+                    const { message } = await submit({ action: "extend", models, recommender_id: Number(select.value) });
+                    await reload(message);
+                } catch (error) {
+                    result.textContent = error.message;
+                    send.disabled = false;
+                }
+            });
+            mount.replaceChildren(form);
+            form.elements.namedItem("models").focus();
+        }
+        async function reload(message = "") {
+            result.textContent = message || "Загружаю ключи…";
+            try {
+                const data = await (await receiptRequest(path)).json();
+                result.textContent = message;
+                render(data);
+            } catch (error) {
+                result.textContent = error.message;
+                if (!actions.children.length) actions.append(button("Повторить", () => reload()));
+            }
+        }
+        function render(data) {
+            cards.replaceChildren();
+            actions.replaceChildren();
+            mount.replaceChildren();
+            const labels = { active: "Действует", expired: "Истёк", revoked: "Отозван" };
+            for (const key of data.keys) {
+                const card = document.createElement("article");
+                card.className = "model-key-card";
+                const heading = document.createElement("header");
+                heading.append(text("h3", key.project), text("span", labels[key.status], "model-key-status"));
+                card.append(heading, text("p", key.period + " · " + usd(key.limit_cents) + " в месяц"));
+                card.append(text("p", "Действует до " + date(key.expires_at - 1) + " UTC"));
+                const models = document.createElement("ul");
+                for (const model of key.models) {
+                    const entry = document.createElement("li");
+                    entry.append(text("code", model));
+                    models.append(entry);
+                }
+                card.append(models);
+                if (!key.models_verified) card.append(text("p", "Список моделей у провайдера пока не удалось сверить."));
+                cards.append(card);
+            }
+            const active = data.active;
+            if (!cards.children.length) cards.append(text("p", "Бот ещё не выдавал вам ключи."));
+            if (!active && data.recommenders.length) {
+                actions.append(button("＋ Новая заявка", () => initModelForm(provider, {
+                    mount, choices: data.recommenders, preferred: data.preferred, submit, reload,
+                })));
+                return;
+            }
+            if (!active) return;
+            if (active.status === "pending") {
+                actions.append(text("p", "Заявка на " + active.model + " у рекомендателя."));
+                return;
+            }
+            if (active.status !== "approved") return;
+            const key = button("Получить или показать ключ", () => keyAction(key));
+            actions.append(key);
+            if (active.pending_models.length) {
+                actions.append(text("p", "На согласовании — " + active.pending_models.join(", ")));
+            } else if (data.recommenders.length) {
+                actions.append(button("＋ Добавить модели", () => extensionForm(data)));
+            }
+            const current = data.keys.find((key) => key.status === "active");
+            const ready = active.approved_models.filter((model) => !current?.models.includes(model));
+            if (ready.length && current && provider === "deepinfra") {
+                actions.append(text("p", "При следующей выдаче — " + ready.join(", ")));
+            }
+        }
+        await reload();
+    }
+
+    function initModelForm(provider, portal) {
         const isOpenRouter = provider === "openrouter";
         const title = isOpenRouter ? "OpenRouter" : "DeepInfra";
         const template = document.getElementById("deepinfra-template");
         const form = template.content.firstElementChild.cloneNode(true);
-        document.getElementById("server-form").replaceWith(form);
-        document.getElementById("form-title").textContent = "Доступ к " + title;
+        if (portal) {
+            portal.mount.replaceChildren(form);
+        } else {
+            document.getElementById("server-form").replaceWith(form);
+            document.getElementById("form-title").textContent = "Доступ к " + title;
+        }
         document.title = "BRAIn Lab — доступ к " + title;
         form.querySelector("#deepinfra-recommender-title").textContent = "Рекомендатель";
 
@@ -637,7 +784,7 @@
         telegram?.expand();
         accessTerm.min = today;
 
-        if (urlParameters.get("recommender_version") !== "2") {
+        if (!portal && urlParameters.get("recommender_version") !== "2") {
             showError("Список рекомендателей обновился. Закройте эту форму и откройте /" + provider + " в боте.");
             form.replaceChildren(formError);
             return;
@@ -652,14 +799,14 @@
 
         let choices;
         try {
-            choices = JSON.parse(urlParameters.get("rec") || "[]");
+            choices = portal?.choices || JSON.parse(urlParameters.get("rec") || "[]");
         } catch {
             choices = [];
         }
         choices = Array.isArray(choices) ? choices.filter((choice) =>
             Number.isSafeInteger(choice?.id) && choice.id > 0 && typeof choice.label === "string"
         ) : [];
-        const preferred = urlParameters.get("preferred");
+        const preferred = portal ? String(portal.preferred[0] || "") : urlParameters.get("preferred");
         for (const choice of choices) {
             const card = document.createElement("label");
             card.className = "server-card";
@@ -752,7 +899,7 @@
             }
         });
 
-        form.addEventListener("submit", (event) => {
+        form.addEventListener("submit", async (event) => {
             event.preventDefault();
             if (submitButton.disabled) {
                 return;
@@ -780,7 +927,7 @@
                 showError("Укоротите описание задач. Заявка не помещается в сообщение Telegram.");
                 return;
             }
-            if (!telegram?.sendData) {
+            if (!portal && !telegram?.sendData) {
                 showError("Откройте эту форму кнопкой внутри Telegram-бота.");
                 return;
             }
@@ -791,7 +938,19 @@
             }));
             submitButton.disabled = true;
             submitButton.querySelector("span").textContent = "Отправляю…";
-            telegram.sendData(data);
+            if (portal) {
+                try {
+                    const { message } = await portal.submit({ action: "new", form: JSON.parse(data) });
+                    form.hidden = true;
+                    await portal.reload(message);
+                } catch (error) {
+                    showError(error.message);
+                    submitButton.disabled = false;
+                    submitButton.querySelector("span").textContent = "Отправить заявку";
+                }
+            } else {
+                telegram.sendData(data);
+            }
         });
     }
 
