@@ -616,12 +616,16 @@
 
     async function initModelKeys(provider) {
         const title = provider === "openrouter" ? "OpenRouter" : "DeepInfra";
-        const path = "/models/" + provider;
+        const view = provider === "deepinfra" ? urlParameters.get("view") : null;
+        const requestedKey = view === "extend" ? urlParameters.get("request") : null;
+        const path = "/models/" + provider + (requestedKey ? "?request=" + encodeURIComponent(requestedKey) : "");
         const template = document.getElementById("model-keys-template");
         const root = template.content.firstElementChild.cloneNode(true);
         document.getElementById("server-form").replaceWith(root);
-        document.getElementById("form-title").textContent = title;
-        document.title = "BRAIn Lab · " + title;
+        const heading = document.getElementById("form-title");
+        heading.textContent = view === "new" ? "Новый ключ DeepInfra" : (view === "extend" ? "Модели ключа DeepInfra" : title);
+        document.title = "BRAIn Lab · " + heading.textContent;
+        if (view) root.querySelector("#model-keys-title").hidden = true;
         telegram?.ready();
         telegram?.expand();
 
@@ -681,6 +685,7 @@
                 send.disabled = true;
                 try {
                     const { message } = await submit({ action: "extend", models, recommender_id: Number(select.value) });
+                    if (view) form.hidden = true;
                     await reload(message);
                 } catch (error) {
                     result.textContent = error.message;
@@ -688,13 +693,14 @@
                 }
             });
             mount.replaceChildren(form);
-            form.elements.namedItem("models").focus();
+            if (!view) form.elements.namedItem("models").focus();
         }
         async function reload(message = "") {
             result.textContent = message || "Загружаю ключи…";
             try {
                 const data = await (await receiptRequest(path)).json();
                 result.textContent = message;
+                if (view && message) return;
                 render(data);
             } catch (error) {
                 result.textContent = error.message;
@@ -705,6 +711,41 @@
             cards.replaceChildren();
             actions.replaceChildren();
             mount.replaceChildren();
+            if (view === "new") {
+                if (data.new_allowed === false) {
+                    result.textContent = "У вас уже есть действующая заявка DeepInfra. Чтобы получить выданный ключ или добавить к нему модели, нажмите DeepInfra в боте.";
+                    return;
+                }
+                if (!data.recommenders.length) {
+                    result.textContent = "Список рекомендателей сейчас недоступен.";
+                    return;
+                }
+                initModelForm(provider, { mount, choices: data.recommenders, preferred: data.preferred, submit, reload });
+                return;
+            }
+            if (view === "extend") {
+                const active = data.active;
+                if (!requestedKey || !active || active.request_id !== requestedKey || active.status !== "approved") {
+                    result.textContent = "Откройте нужный ключ из личного чата с ботом.";
+                    return;
+                }
+                const context = document.createElement("article");
+                context.className = "model-key-card";
+                const models = data.keys.find((key) => key.status === "active")?.models || [active.model];
+                context.append(text("h3", active.project), text("p", usd(active.limit_cents) + " в месяц"));
+                context.append(text("p", models.join(", ")));
+                cards.append(context);
+                if (active.pending_models.length) {
+                    result.textContent = "На согласовании — " + active.pending_models.join(", ");
+                    return;
+                }
+                if (!data.recommenders.length) {
+                    result.textContent = "Список рекомендателей сейчас недоступен.";
+                    return;
+                }
+                extensionForm(data);
+                return;
+            }
             const labels = { active: "Действует", expired: "Истёк", revoked: "Отозван" };
             for (const key of data.keys) {
                 const card = document.createElement("article");
