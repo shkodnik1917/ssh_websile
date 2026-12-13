@@ -280,13 +280,17 @@
                                 <b>Уже оплачено</b><small id="self-receipt-note">Приложите чек после заполнения формы</small>
                             </label>
                         </div>
+                        <label class="field" id="subscription-payer" hidden>
+                            <span>Кто оплатил подписку</span>
+                            <select name="receipt_payer" disabled><option value="">Выберите плательщика</option></select>
+                        </label>
                         <label class="field" id="subscription-date" hidden>
                             <span>Дата оплаты</span>
                             <input type="date" name="paid_on" disabled>
                         </label>
                         <div class="receipt-slot" id="subscription-receipts" hidden></div>
                         <div id="subscription-account" class="field-grid" hidden>
-                            <p class="section-hint field-wide">Укажите почту или ник аккаунта. Вова увидит контакт после согласования.</p>
+                            <p class="section-hint field-wide">Укажите почту или ник аккаунта. Назначенный плательщик увидит контакт после согласования.</p>
                             <label class="field field-wide">
                                 <span>Почта аккаунта</span>
                                 <input type="email" name="account_email" maxlength="254" inputmode="email" autocomplete="off" disabled>
@@ -305,7 +309,7 @@
                 <section class="form-section" aria-labelledby="subscription-approval">
                     <div class="section-content field-wide">
                         <h2 id="subscription-approval">Согласование</h2>
-                        <label class="field">
+                        <label class="field" id="subscription-lead">
                             <span>Рекомендатель</span>
                             <select name="lead_id" required><option value="">Выберите рекомендателя</option></select>
                         </label>
@@ -366,6 +370,6 @@
             </section>
         </template>
     </main>
-    <script src="server-form.js?v=deepinfra-multi-20261213"></script>
+    <script src="server-form.js?v=subscription-billing-20261213"></script>
 </body>
 </html>
