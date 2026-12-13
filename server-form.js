@@ -289,7 +289,8 @@
         const otherProvider = fields.namedItem("other_provider");
         const tariff = fields.namedItem("tariff");
         const version = urlParameters.get("subscription_version");
-        const uploadEnabled = version === "3";
+        const payerSelection = version === "4";
+        const uploadEnabled = version === "3" || payerSelection;
         const expanded = version === "2" || uploadEnabled;
         if (expanded) {
             for (const [value, label] of [
@@ -300,6 +301,9 @@
         }
         const lead = fields.namedItem("lead_id");
         const paymentDate = fields.namedItem("paid_on");
+        const payer = fields.namedItem("receipt_payer");
+        const leadRow = lead.closest("label");
+        const payerRow = payer.closest("label");
         const term = fields.namedItem("term_months");
         const card = form.querySelector("#subscription-account");
         const errorBox = form.querySelector("#subscription-error");
@@ -316,6 +320,15 @@
         telegram?.expand();
         try {
             const options = JSON.parse(urlParameters.get("recommenders") || "[]");
+            if (payerSelection) {
+                payer.add(new Option("Я оплатил(а) сам(а)", "self"));
+                const payers = JSON.parse(urlParameters.get("payers") || "{}");
+                for (const [id, label] of Object.entries(payers)) {
+                    if (/^[0-9]{1,24}$/.test(id) && typeof label === "string") {
+                        payer.add(new Option(label, id));
+                    }
+                }
+            }
             for (const option of options) {
                 if (Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string") {
                     lead.add(new Option(option.label, String(option.id)));
@@ -324,7 +337,7 @@
         } catch {
             // The bot supplies the eligible approvers each time the form opens.
         }
-        if (lead.options.length < 2) {
+        if (lead.options.length < 2 && !payerSelection) {
             showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
             submit.disabled = true;
             return;
@@ -355,6 +368,15 @@
             paymentDate.required = !dateRow.hidden;
             paymentDate.disabled = dateRow.hidden;
             receiptSlot.hidden = !uploadEnabled || mode !== "self";
+            const asksForPayer = payerSelection && mode === "self";
+            payerRow.hidden = !asksForPayer;
+            payer.disabled = !asksForPayer;
+            payer.required = asksForPayer;
+            leadRow.hidden = asksForPayer;
+            lead.disabled = asksForPayer;
+            lead.required = !asksForPayer;
+            const heading = form.querySelector("#subscription-approval");
+            heading.textContent = asksForPayer ? "О платеже" : "Согласование";
         }
 
         function chooseLead(ids) {
@@ -394,7 +416,7 @@
             }
             const data = JSON.stringify({
                 ...payload,
-                version: 1, kind: "subscription_request", lead_id: Number(lead.value),
+                version: 1, kind: "subscription_request", lead_id: lead.disabled ? 0 : Number(lead.value),
                 term_months: Number(term.value),
             });
             if (uploadEnabled) {
@@ -402,7 +424,7 @@
                     showError("Приложите хотя бы один чек.");
                     return;
                 }
-                cloudStorage?.setItem(leadKey, lead.value);
+                if (!lead.disabled) cloudStorage?.setItem(leadKey, lead.value);
                 await sendReceiptForm(form, submit, showError, "/subscriptions", data,
                     payload.mode === "self" ? attachments : []);
                 return;
