@@ -687,3 +687,31 @@ textarea {
     background: var(--surface);
     font-weight: 700;
 }
+
+.model-keys { display: grid; gap: 14px; padding: 18px 0 24px; }
+.model-keys h2, .model-key-card h3 { margin: 0; }
+.model-keys-list, .model-keys-actions, .model-key-extension { display: grid; gap: 10px; }
+.model-key-card {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+}
+.model-key-card header { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.model-key-card p, .model-keys-actions p { margin: 0; }
+.model-key-card ul { margin: 0; padding-inline-start: 18px; }
+.model-key-card code, .model-keys-actions { overflow-wrap: anywhere; }
+.model-key-status { flex: none; color: var(--accent); font-size: .85rem; }
+.model-keys-result:empty, .model-keys-mount:empty { display: none; }
+.model-key-button {
+    padding: 11px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-text);
+    font-weight: 700;
+    cursor: pointer;
+}
+.model-key-button:disabled { opacity: .6; cursor: wait; }
