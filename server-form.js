@@ -331,6 +331,8 @@
         const sharesHost = form.querySelector("#subscription-shares");
         const sharesTotal = form.querySelector("#subscription-share-total");
         const budgetPickerHost = form.querySelector("#subscription-budget-picker");
+        const transferRow = form.querySelector("#subscription-transfer");
+        const transfer = form.querySelector("#subscription-transfer-sent");
         let budgetPicker;
         const usdField = fields.namedItem("budget_usd");
         const usdRow = usdField.closest("label");
@@ -434,7 +436,17 @@
                 : `Распределено ${sum}% из 100%`;
         }
 
+        function updateTransferOption(ids) {
+            const eligible = budgetEnabled && payer.value && payer.value !== "self"
+                && Number(payer.value) !== applicantsId && ids.includes(applicantsId);
+            transferRow.hidden = transfer.disabled = !eligible;
+            if (!eligible) transfer.checked = false;
+            transferRow.querySelector("b").textContent = ids.length > 1
+                ? "Я уже перевёл(а) свою часть" : "Я уже перевёл(а) всю сумму";
+        }
+
         function renderShares({ ids, labels }) {
+            updateTransferOption(ids);
             sharesHost.hidden = sharesTotal.hidden = ids.length < 2;
             sharesHost.replaceChildren();
             if (ids.length < 2) return;
@@ -513,7 +525,10 @@
             usdRow.hidden = !budgetEnabled || !currencyField.value || currencyField.value === "USD";
             usdField.disabled = usdRow.hidden;
             usdField.required = !usdRow.hidden;
-            if (budgetEnabled) updateShares();
+            if (budgetEnabled) {
+                updateTransferOption(budgetPicker.get().ids);
+                updateShares();
+            }
         }
 
         function chooseLead(ids) {
@@ -534,6 +549,7 @@
             if (lead.value) cloudStorage?.setItem(leadKey, lead.value);
         });
         form.addEventListener("input", () => showError(""));
+        payer.addEventListener("change", () => { transfer.checked = false; });
         form.addEventListener("change", updateFields);
         updateFields();
 
@@ -564,6 +580,7 @@
                 version: 1, kind: "subscription_request", lead_id: lead.disabled ? 0 : Number(lead.value),
                 term_months: Number(term.value),
                 ...(budgetEnabled ? { budget_shares: budgetShares } : {}),
+                ...(!transfer.disabled && transfer.checked ? { transfer_already_sent: true } : {}),
             });
             if (uploadEnabled) {
                 if (payload.mode === "self" && !attachments.length) {
@@ -880,7 +897,7 @@
             mount.replaceChildren();
             if (view === "new") {
                 if (data.new_allowed === false) {
-                    result.textContent = `У вас уже есть действующая заявка на ${title}. Откройте ${title} в боте, чтобы получить ключ или добавить модели.`;
+                    result.textContent = "У вас уже есть действующая заявка. Откройте ключ в боте.";
                     return;
                 }
                 if (!data.recommenders.length) {
@@ -900,8 +917,9 @@
                 context.className = "model-key-card";
                 const models = data.keys.find((key) => key.status === "active")?.models || [active.model];
                 context.append(text("h3", active.project), text("p", usd(active.limit_cents) + " в месяц"));
-                context.append(text("p", models.join(", ")));
+                context.append(text("p", active.all_models ? "Все доступные модели" : models.join(", ")));
                 cards.append(context);
+                if (active.all_models) return;
                 if (active.pending_models.length) {
                     result.textContent = "На согласовании — " + active.pending_models.join(", ");
                     return;
@@ -921,13 +939,17 @@
                 heading.append(text("h3", key.project), text("span", labels[key.status], "model-key-status"));
                 card.append(heading, text("p", key.period + " · " + usd(key.limit_cents) + " в месяц"));
                 card.append(text("p", "Действует до " + date(key.expires_at - 1) + " UTC"));
-                const models = document.createElement("ul");
-                for (const model of key.models) {
-                    const entry = document.createElement("li");
-                    entry.append(text("code", model));
-                    models.append(entry);
+                if (key.all_models) {
+                    card.append(text("p", "Все доступные модели"));
+                } else {
+                    const models = document.createElement("ul");
+                    for (const model of key.models) {
+                        const entry = document.createElement("li");
+                        entry.append(text("code", model));
+                        models.append(entry);
+                    }
+                    card.append(models);
                 }
-                card.append(models);
                 if (!key.models_verified) card.append(text("p", "Список моделей у провайдера пока не удалось сверить."));
                 cards.append(card);
             }
@@ -941,12 +963,14 @@
             }
             if (!active) return;
             if (active.status === "pending") {
-                actions.append(text("p", "Заявка на " + active.model + " у рекомендателя."));
+                actions.append(text("p", active.all_models ? "Заявка на все модели у рекомендателя."
+                    : "Заявка на " + active.model + " у рекомендателя."));
                 return;
             }
             if (active.status !== "approved") return;
             const key = button("Получить или показать ключ", () => keyAction(key));
             actions.append(key);
+            if (active.all_models) return;
             if (active.pending_models.length) {
                 actions.append(text("p", "На согласовании — " + active.pending_models.join(", ")));
             } else if (data.recommenders.length) {
@@ -975,12 +999,11 @@
         document.title = "BRAIn Lab — доступ к " + title;
         form.querySelector("#deepinfra-recommender-title").textContent = "Рекомендатель";
 
-        const fields = ["project", "activity", "model", "access_term", "monthly_limit"];
+        const fields = ["project", "activity", "access_term", "monthly_limit"];
         const activity = form.elements.namedItem("activity");
         const activityCount = form.querySelector("#deepinfra-activity-count");
         const accessTerm = form.elements.namedItem("access_term");
         const monthlyLimit = form.elements.namedItem("monthly_limit");
-        const model = form.elements.namedItem("model");
         const recommenders = form.querySelector("#deepinfra-recommenders");
         const formError = form.querySelector("#deepinfra-error");
         const submitButton = form.querySelector("button[type=submit]");
@@ -997,13 +1020,6 @@
             showError("Список рекомендателей обновился. Закройте эту форму и откройте /" + provider + " в боте.");
             form.replaceChildren(formError);
             return;
-        }
-
-        if (isOpenRouter) {
-            const catalogLink = model.parentElement.querySelector("a");
-            catalogLink.href = "https://openrouter.ai/models";
-            catalogLink.textContent = "каталога моделей OpenRouter";
-            modelCatalogSuggestions(model);
         }
 
         let choices;
@@ -1086,11 +1102,6 @@
                 return;
             }
             const payload = fieldValues();
-            const modelPattern = isOpenRouter
-                ? /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(?::[A-Za-z0-9._-]+)?$/
-                : /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
-            model.setCustomValidity(modelPattern.test(payload.model) && !(isOpenRouter && payload.model.startsWith("openrouter/"))
-                ? "" : "Укажите ID модели в формате provider/model.");
             monthlyLimit.setCustomValidity(/^[0-9]{1,9}(?:[.,][0-9]{1,2})?$/.test(payload.monthly_limit)
                 && Number(payload.monthly_limit.replace(",", ".")) > 0
                 ? "" : "Укажите сумму больше нуля с точностью до центов.");
@@ -1143,35 +1154,4 @@
         });
     }
 
-    async function modelCatalogSuggestions(input) {
-        try {
-            const response = await fetch("https://openrouter.ai/api/v1/models", {
-                credentials: "omit",
-                referrerPolicy: "no-referrer",
-            });
-            if (!response.ok) {
-                return;
-            }
-            const { data } = await response.json();
-            if (!Array.isArray(data)) {
-                return;
-            }
-            const list = document.createElement("datalist");
-            list.id = "openrouter-models";
-            const ids = data.map((item) => item?.id).filter((id) =>
-                typeof id === "string" && !id.startsWith("openrouter/")
-            );
-            for (const id of [...new Set(ids)].sort()) {
-                const option = document.createElement("option");
-                option.value = id;
-                list.append(option);
-            }
-            if (list.children.length) {
-                input.after(list);
-                input.setAttribute("list", list.id);
-            }
-        } catch {
-            // The catalog link and manual model ID still work.
-        }
-    }
 })();

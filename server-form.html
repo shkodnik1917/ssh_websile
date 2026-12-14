@@ -189,13 +189,9 @@
 
                 <section class="form-section" aria-labelledby="deepinfra-access-title">
                     <div class="section-content field-wide">
-                        <h2 id="deepinfra-access-title">Модель, срок и лимит</h2>
+                        <h2 id="deepinfra-access-title">Срок и лимит</h2>
+                        <p class="section-hint">Ключ открывает все модели, доступные в аккаунте лаборатории.</p>
                         <div class="field-grid">
-                            <label class="field field-wide">
-                                <span>ID модели</span>
-                                <input name="model" type="text" maxlength="160" placeholder="provider/model" autocapitalize="none" spellcheck="false" required>
-                                <small>Скопируйте ID в формате <code>provider/model</code> из <a href="https://deepinfra.com/models" target="_blank" rel="noopener noreferrer">каталога моделей DeepInfra</a>.</small>
-                            </label>
                             <label class="field field-wide">
                                 <span>Последний день доступа</span>
                                 <input name="access_term" type="date" required>
@@ -324,6 +320,11 @@
                             <div id="subscription-budget-picker"></div>
                             <div id="subscription-shares" hidden></div>
                             <p id="subscription-share-total" class="section-hint" aria-live="polite" hidden></p>
+                            <label class="switch-card" id="subscription-transfer" hidden>
+                                <input id="subscription-transfer-sent" type="checkbox" disabled>
+                                <span class="switch" aria-hidden="true"></span>
+                                <span><b>Я уже перевёл(а) деньги</b><small>Плательщик подтвердит получение.</small></span>
+                            </label>
                             <label class="field" id="subscription-usd-field" hidden>
                                 <span>Эквивалент в USD по чеку или выписке</span>
                                 <input name="budget_usd" type="text" inputmode="decimal" maxlength="12" disabled placeholder="20.00">
@@ -388,6 +389,6 @@
         </template>
     </main>
     <script src="access-form.js?v=recommenders-20261214"></script>
-    <script src="server-form.js?v=receipt-shares-20261214"></script>
+    <script src="server-form.js?v=receipt-transfer-all-models-20261214"></script>
 </body>
 </html>
