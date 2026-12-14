@@ -906,6 +906,10 @@
                 return;
             }
             if (view === "extend") {
+                if (provider === "deepinfra") {
+                    result.textContent = "Для другой модели DeepInfra откройте «Новый ключ» в боте.";
+                    return;
+                }
                 const active = data.active;
                 if (!requestedKey || !active || active.request_id !== requestedKey || active.status !== "approved") {
                     result.textContent = "Откройте нужный ключ из личного чата с ботом.";
@@ -971,7 +975,7 @@
             if (active.all_models) return;
             if (active.pending_models.length) {
                 actions.append(text("p", "На согласовании — " + active.pending_models.join(", ")));
-            } else if (data.recommenders.length) {
+            } else if (provider === "openrouter" && data.recommenders.length) {
                 actions.append(button("＋ Добавить модели", () => extensionForm(data)));
             }
             const current = data.keys.find((key) => key.status === "active");
@@ -1002,6 +1006,14 @@
         form.querySelector("#deepinfra-recommender-title").textContent = "Рекомендатель";
 
         const fields = ["project", "activity", "access_term", "monthly_limit"];
+        const model = form.elements.namedItem("model");
+        if (isOpenRouter) {
+            form.querySelector("#deepinfra-model-row").remove();
+        } else {
+            form.querySelector("#model-all-hint").remove();
+            model.required = true;
+            fields.push("model");
+        }
         const activity = form.elements.namedItem("activity");
         const activityCount = form.querySelector("#deepinfra-activity-count");
         const accessTerm = form.elements.namedItem("access_term");
@@ -1104,6 +1116,10 @@
                 return;
             }
             const payload = fieldValues();
+            if (!isOpenRouter) {
+                model.setCustomValidity(/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(payload.model)
+                    ? "" : "Укажите ID модели в формате provider/model.");
+            }
             monthlyLimit.setCustomValidity(/^[0-9]{1,9}(?:[.,][0-9]{1,2})?$/.test(payload.monthly_limit)
                 && Number(payload.monthly_limit.replace(",", ".")) > 0
                 ? "" : "Укажите сумму больше нуля с точностью до центов.");
