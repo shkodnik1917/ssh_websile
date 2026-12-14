@@ -21,7 +21,8 @@
     fields.username.value = user?.username?.toLowerCase() || "";
 
     const candidates = parseCandidates();
-    renderRecommenders(candidates);
+    const picker = window.brainlabRecommenderPicker(recommenderGrid, candidates);
+    recommenderEmpty.hidden = picker.size > 0;
 
     function parseCandidates() {
         const raw = new URLSearchParams(window.location.search).get("rec");
@@ -36,55 +37,8 @@
             item && Number.isInteger(item.id) && item.id > 0 && typeof item.label === "string");
     }
 
-    function initials(label) {
-        const name = label.replace(/\(@[^)]*\)/g, "").trim() || label;
-        const words = name.replace(/^@/, "").split(/\s+/).filter(Boolean);
-        return words.slice(0, 2).map((word) => word[0].toUpperCase()).join("");
-    }
-
-    function renderRecommenders(items) {
-        if (!items.length) {
-            recommenderGrid.hidden = true;
-            recommenderEmpty.hidden = false;
-            return;
-        }
-        for (const item of items) {
-            const card = document.createElement("label");
-            card.className = "server-card";
-            const input = document.createElement("input");
-            input.type = "checkbox";
-            input.name = "recommender";
-            input.value = String(item.id);
-            const check = document.createElement("span");
-            check.className = "server-check";
-            check.setAttribute("aria-hidden", "true");
-            check.textContent = "✓";
-            const kicker = document.createElement("span");
-            kicker.className = "server-kicker";
-            kicker.textContent = initials(item.label) || "·";
-            const name = document.createElement("b");
-            name.textContent = item.label;
-            card.append(input, check, kicker, name);
-            recommenderGrid.append(card);
-        }
-    }
-
-    function selectedRecommenders() {
-        const checked = Array.from(
-            recommenderGrid.querySelectorAll('input[name="recommender"]:checked'));
-        return {
-            ids: checked.map((input) => Number(input.value)),
-            labels: checked.map((input) =>
-                candidates.find((item) => item.id === Number(input.value))?.label || ""),
-        };
-    }
-
-    function applySelectedIds(ids) {
-        const wanted = new Set((ids || []).map(Number));
-        for (const input of recommenderGrid.querySelectorAll('input[name="recommender"]')) {
-            input.checked = wanted.has(Number(input.value));
-        }
-    }
+    const selectedRecommenders = picker.get;
+    const applySelectedIds = picker.set;
 
     function fillDraft(key, apply) {
         cloud?.getItem?.(key, (failure, raw) => {

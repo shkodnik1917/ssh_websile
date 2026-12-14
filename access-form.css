@@ -716,19 +716,63 @@ textarea {
 }
 .model-key-button:disabled { opacity: .6; cursor: wait; }
 
-.budget-share {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(4rem, 0.35fr);
-    gap: 0.5rem 0.75rem;
-    align-items: end;
-    padding: 0.75rem 0;
-    border-bottom: 1px solid var(--tg-theme-section-separator-color, #dce5e9);
+
+.recommender-picker {
+    width: 100%;
+    min-width: 0;
+    border: 1px solid var(--tg-theme-section-separator-color, #dce5e9);
+    border-radius: 0.75rem;
+    background: var(--tg-theme-bg-color, #fff);
 }
 
-.budget-share .model-key-button {
+.recommender-picker summary {
+    padding: 0.75rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+
+.recommender-options {
+    max-height: 15rem;
+    overflow: auto;
+    border-top: 1px solid var(--tg-theme-section-separator-color, #dce5e9);
+}
+
+.recommender-options label {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.625rem;
+    padding: 0.65rem 0.75rem;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+}
+
+.recommender-options input[type="checkbox"] {
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    margin: 0.125rem 0 0;
+    accent-color: var(--tg-theme-button-color, #2776ca);
+}
+
+.budget-share {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 5rem;
+    gap: 0.25rem 0.75rem;
+    align-items: center;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--tg-theme-section-separator-color, #dce5e9);
+    overflow-wrap: anywhere;
+}
+
+.budget-share output {
+    grid-column: 2;
     justify-self: end;
 }
 
-#subscription-add-share {
-    margin-top: 0.75rem;
+#subscription-share-total {
+    margin-top: 0.5rem;
+}
+
+#recommender-grid, #deepinfra-recommenders {
+    display: block;
 }

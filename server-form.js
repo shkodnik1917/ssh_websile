@@ -44,6 +44,22 @@
             .filter(Boolean),
     );
     const storageKey = "brainlab_server_request_v1";
+    const serverRecommenders = readChoices("rec");
+    const selfId = telegram?.initDataUnsafe?.user?.id;
+    const serverPicker = urlParameters.has("rec") ? window.brainlabRecommenderPicker(
+        document.getElementById("server-recommender-picker"), serverRecommenders.filter((choice) => choice.id !== selfId),
+        { preferred: readChoices("preferred") },
+    ) : null;
+    document.getElementById("server-recommenders").hidden = !serverPicker;
+
+    function readChoices(key) {
+        try {
+            const data = JSON.parse(urlParameters.get(key) || "[]");
+            return Array.isArray(data) ? data : [];
+        } catch {
+            return [];
+        }
+    }
     let submitted = false;
     let touched = false;
     let saveTimer;
@@ -255,6 +271,7 @@
             access_term: indefinite.checked ? "бессрочно" : accessDate.value,
             activity: activity.value.trim(),
             servers: selectedServers(),
+            ...(serverPicker ? { recommender_ids: serverPicker.get().ids } : {}),
         };
         if (!validateSelection(payload)) {
             return;
@@ -313,7 +330,8 @@
         const budget = form.querySelector("#subscription-budget");
         const sharesHost = form.querySelector("#subscription-shares");
         const sharesTotal = form.querySelector("#subscription-share-total");
-        const addShareButton = form.querySelector("#subscription-add-share");
+        const budgetPickerHost = form.querySelector("#subscription-budget-picker");
+        let budgetPicker;
         const usdField = fields.namedItem("budget_usd");
         const usdRow = usdField.closest("label");
         const currencyField = fields.namedItem("currency");
@@ -368,9 +386,10 @@
         }
 
         function readShares() {
+            const { ids } = budgetPicker.get();
+            if (ids.length === 1) return [{ lead_id: ids[0], percent: 100 }];
             return [...sharesHost.children].map((row) => ({
-                lead_id: Number(row.querySelector("select").value),
-                percent: Number(row.querySelector("input").value),
+                lead_id: Number(row.dataset.lead), percent: Number(row.querySelector("input").value),
             }));
         }
 
@@ -382,9 +401,9 @@
         }
 
         function updateShares() {
+            if (!budgetPicker) return;
             const shares = readShares();
             const sum = shares.reduce((total, share) => total + share.percent, 0);
-            const ids = new Set(shares.map(({ lead_id }) => lead_id).filter(Boolean));
             const total = moneyCents(currencyField.value === "USD" ? amountField.value : usdField.value);
             const ranked = shares.map((share) => ({
                 ...share, cents: Math.floor(total * share.percent / 100), remainder: (total * share.percent) % 100,
@@ -398,82 +417,55 @@
                 }
             }
             [...sharesHost.children].forEach((row, index) => {
-                const select = row.querySelector("select");
-                for (const option of select.options) {
-                    const id = Number(option.value);
-                    option.disabled = id > 0 && id !== shares[index].lead_id && ids.has(id);
-                }
-                row.querySelector("output").textContent = total > 0 && shares[index].percent
+                row.querySelector("output").textContent = total > 0 && shares[index]?.percent
                     ? new Intl.NumberFormat("ru", { style: "currency", currency: "USD" }).format(ranked[index].cents / 100)
                     : "";
             });
             sharesTotal.textContent = `Распределено ${sum}% из 100%`;
-            addShareButton.disabled = shares.length >= Math.min(6, roster.length);
         }
 
-        function addShare(id = 0, percent = 0) {
-            const row = document.createElement("div");
-            row.className = "budget-share";
-            const person = document.createElement("label");
-            person.className = "field";
-            const personTitle = document.createElement("span");
-            personTitle.textContent = "Рекомендатель";
-            const select = document.createElement("select");
-            select.required = true;
-            select.add(new Option("Выберите из списка", ""));
-            for (const option of roster) {
-                select.add(new Option(option.id === applicantsId ? option.label + " (я)" : option.label, String(option.id)));
+        function renderShares({ ids, labels }) {
+            sharesHost.hidden = sharesTotal.hidden = ids.length < 2;
+            sharesHost.replaceChildren();
+            if (ids.length < 2) return;
+            const share = Math.floor(100 / ids.length);
+            for (const [index, id] of ids.entries()) {
+                const row = document.createElement("div");
+                row.className = "budget-share";
+                row.dataset.lead = String(id);
+                const name = document.createElement("span");
+                name.textContent = labels[index];
+                const part = document.createElement("label");
+                part.className = "field";
+                const partTitle = document.createElement("span");
+                partTitle.textContent = "Доля, %";
+                const input = document.createElement("input");
+                input.type = "number";
+                input.inputMode = "numeric";
+                input.min = "1";
+                input.max = "100";
+                input.step = "1";
+                input.required = true;
+                input.value = String(share + (index < 100 % ids.length ? 1 : 0));
+                part.append(partTitle, input);
+                const output = document.createElement("output");
+                output.className = "section-hint";
+                row.append(name, part, output);
+                sharesHost.append(row);
             }
-            select.value = id ? String(id) : "";
-            person.append(personTitle, select);
-            const part = document.createElement("label");
-            part.className = "field";
-            const partTitle = document.createElement("span");
-            partTitle.textContent = "Доля, %";
-            const input = document.createElement("input");
-            input.type = "number";
-            input.inputMode = "numeric";
-            input.min = "1";
-            input.max = "100";
-            input.step = "1";
-            input.required = true;
-            if (percent) input.value = String(percent);
-            part.append(partTitle, input);
-            const output = document.createElement("output");
-            output.className = "section-hint";
-            const remove = document.createElement("button");
-            remove.type = "button";
-            remove.className = "model-key-button";
-            remove.textContent = "Убрать";
-            remove.addEventListener("click", () => {
-                row.remove();
-                if (!sharesHost.children.length) addShare(0, 100);
-                updateShares();
-            });
-            row.append(person, part, output, remove);
-            sharesHost.append(row);
             updateShares();
         }
 
         if (budgetEnabled) {
-            let preferred = [];
-            try {
-                const saved = JSON.parse(urlParameters.get("preferred") || "[]");
-                preferred = [...new Set(saved)].filter((id) => roster.some((option) => option.id === id)).slice(0, 6);
-            } catch {
-                // A missing preference leaves the recommender to be selected in the form.
+            for (const item of roster) {
+                if (item.id === applicantsId) item.label += " (я)";
             }
-            if (!preferred.length && roster.some((option) => option.id === applicantsId)) preferred = [applicantsId];
-            if (preferred.length) {
-                const share = Math.floor(100 / preferred.length);
-                preferred.forEach((id, index) => addShare(id, share + (index < 100 % preferred.length ? 1 : 0)));
-            } else {
-                addShare(0, 100);
-            }
-            addShareButton.addEventListener("click", () => {
-                const sum = readShares().reduce((total, share) => total + share.percent, 0);
-                addShare(0, Math.max(0, 100 - sum));
+            const preferred = readChoices("preferred").filter((id) => roster.some((option) => option.id === id));
+            if (!preferred.length && roster.some((option) => option.id === applicantsId)) preferred.push(applicantsId);
+            budgetPicker = window.brainlabRecommenderPicker(budgetPickerHost, roster, {
+                preferred, maximum: 6, onChange: renderShares,
             });
+            updateShares();
             form.addEventListener("input", updateShares);
         }
 
@@ -551,7 +543,7 @@
             const budgetShares = budgetEnabled ? readShares() : [];
             if (budgetEnabled && (budgetShares.reduce((sum, share) => sum + share.percent, 0) !== 100
                 || new Set(budgetShares.map((share) => share.lead_id)).size !== budgetShares.length)) {
-                showError("Выберите разных рекомендателей. Сумма долей должна быть 100%.");
+                showError("Выберите рекомендателей. Для нескольких человек сумма долей должна быть 100%.");
                 return;
             }
             const data = JSON.stringify({
@@ -828,13 +820,9 @@
         }
         function extensionForm(data) {
             const form = root.querySelector("template").content.firstElementChild.cloneNode(true);
-            const select = form.elements.namedItem("recommender_id");
-            for (const choice of data.recommenders) {
-                select.add(new Option(choice.label, String(choice.id)));
-            }
-            if (data.preferred.length && data.recommenders.some((item) => item.id === data.preferred[0])) {
-                select.value = String(data.preferred[0]);
-            }
+            const picker = window.brainlabRecommenderPicker(
+                form.querySelector(".model-extension-recommenders"), data.recommenders, { preferred: data.preferred },
+            );
             const catalog = form.querySelector("a");
             catalog.href = provider === "openrouter" ? "https://openrouter.ai/models" : "https://deepinfra.com/models";
             const send = form.querySelector("button");
@@ -848,7 +836,9 @@
                 }
                 send.disabled = true;
                 try {
-                    const { message } = await submit({ action: "extend", models, recommender_id: Number(select.value) });
+                    const recommender_ids = picker.get().ids;
+                    if (!recommender_ids.length) throw new Error("Выберите хотя бы одного рекомендателя.");
+                    const { message } = await submit({ action: "extend", models, recommender_ids });
                     if (view) form.hidden = true;
                     await reload(message);
                 } catch (error) {
@@ -1012,33 +1002,15 @@
         choices = Array.isArray(choices) ? choices.filter((choice) =>
             Number.isSafeInteger(choice?.id) && choice.id > 0 && typeof choice.label === "string"
         ) : [];
-        const preferred = portal ? String(portal.preferred[0] || "") : urlParameters.get("preferred");
-        for (const choice of choices) {
-            const card = document.createElement("label");
-            card.className = "server-card";
-            const input = document.createElement("input");
-            input.type = "radio";
-            input.name = "recommender_id";
-            input.value = String(choice.id);
-            input.disabled = choice.is_applicant === true;
-            input.required = !input.disabled;
-            input.checked = !input.disabled && input.value === preferred;
-            const check = document.createElement("span");
-            check.className = "server-check";
-            check.setAttribute("aria-hidden", "true");
-            check.textContent = "✓";
-            const name = document.createElement("b");
-            name.textContent = input.disabled ? choice.label + " (вы)" : choice.label;
-            card.append(input, check, name);
-            recommenders.append(card);
-        }
+        const preferred = portal?.preferred || [].concat(urlParameters.get("preferred") || []);
+        const picker = window.brainlabRecommenderPicker(recommenders, choices, { preferred });
 
         function showError(text) {
             formError.textContent = text;
             formError.hidden = !text;
         }
 
-        if (!recommenders.querySelector("input:enabled")) {
+        if (!picker.size) {
             showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
             submitButton.disabled = true;
             return;
@@ -1062,24 +1034,16 @@
                     form.elements.namedItem(field).value = draft[field];
                 }
             }
-            const saved = [...recommenders.querySelectorAll("input:enabled")].find(
-                (choice) => Number(choice.value) === draft?.recommender_id,
-            );
-            if (saved) {
-                saved.checked = true;
-            } else {
-                preferProfileRecommender();
-            }
+            const saved = Array.isArray(draft?.recommender_ids) ? draft.recommender_ids : [draft?.recommender_id];
+            picker.set(saved);
+            if (!picker.get().ids.length) preferProfileRecommender();
             activityCount.textContent = String(activity.value.length);
         });
 
         function preferProfileRecommender() {
             loadProfileRecommenders((ids) => {
                 if (touched) return;
-                const preferredChoice = [...recommenders.querySelectorAll("input:enabled")].find(
-                    (choice) => ids.includes(choice.value),
-                );
-                if (preferredChoice) preferredChoice.checked = true;
+                if (!picker.get().ids.length) picker.set(ids);
             });
         }
 
@@ -1096,10 +1060,8 @@
             if (cloudStorage) {
                 window.clearTimeout(saveTimer);
                 saveTimer = window.setTimeout(() => {
-                    const recommender = recommenders.querySelector("input:checked");
                     cloudStorage.setItem(draftKey, JSON.stringify({
-                        ...fieldValues(),
-                        recommender_id: recommender ? Number(recommender.value) : null,
+                        ...fieldValues(), recommender_ids: picker.get().ids,
                     }));
                 }, 250);
             }
@@ -1123,11 +1085,16 @@
                 showError("Проверьте обязательные поля заявки.");
                 return;
             }
+            const recommenderIds = picker.get().ids;
+            if (!recommenderIds.length) {
+                showError("Выберите хотя бы одного рекомендателя.");
+                return;
+            }
             const data = JSON.stringify({
                 version: 1,
                 kind: provider + "_request",
                 ...payload,
-                recommender_id: Number(recommenders.querySelector("input:checked").value),
+                recommender_ids: recommenderIds,
             });
             if (new TextEncoder().encode(data).length > 4096) {
                 showError("Укоротите описание задач. Заявка не помещается в сообщение Telegram.");
@@ -1140,7 +1107,7 @@
             window.clearTimeout(saveTimer);
             cloudStorage?.setItem(draftKey, JSON.stringify({
                 ...payload,
-                recommender_id: Number(recommenders.querySelector("input:checked").value),
+                recommender_ids: recommenderIds,
             }));
             submitButton.disabled = true;
             submitButton.querySelector("span").textContent = "Отправляю…";

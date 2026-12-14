@@ -1,6 +1,78 @@
 (() => {
     "use strict";
 
+    window.brainlabRecommenderPicker = function (host, choices, { preferred = [], maximum = 16, onChange } = {}) {
+        const people = new Map(choices.filter((choice) =>
+            Number.isSafeInteger(choice?.id) && choice.id > 0 && typeof choice.label === "string" && !choice.is_applicant
+        ).map((choice) => [choice.id, choice.label]));
+        const selected = new Set();
+        const dropdown = document.createElement("details");
+        dropdown.className = "recommender-picker";
+        const summary = document.createElement("summary");
+        const list = document.createElement("div");
+        list.className = "recommender-options";
+        list.setAttribute("role", "group");
+        list.setAttribute("aria-label", "Рекомендатели");
+        const inputs = new Map();
+
+        function get() {
+            const ids = [...selected];
+            return { ids, labels: ids.map((id) => people.get(id)) };
+        }
+
+        function refresh() {
+            const current = get();
+            summary.textContent = current.labels.length ? current.labels.join(", ") : "Выберите рекомендателей";
+            for (const [id, input] of inputs) {
+                input.checked = selected.has(id);
+                input.disabled = selected.size >= maximum && !input.checked;
+            }
+            onChange?.(current);
+        }
+
+        function set(ids) {
+            selected.clear();
+            for (const id of ids.map(Number)) {
+                if (people.has(id) && selected.size < maximum) selected.add(id);
+            }
+            refresh();
+        }
+
+        for (const [id, name] of people) {
+            const label = document.createElement("label");
+            const input = document.createElement("input");
+            input.type = "checkbox";
+            input.value = String(id);
+            const text = document.createElement("span");
+            text.textContent = name;
+            input.addEventListener("change", () => {
+                if (input.checked) selected.add(id);
+                else selected.delete(id);
+                refresh();
+            });
+            inputs.set(id, input);
+            label.append(input, text);
+            list.append(label);
+        }
+        if (!people.size) {
+            const empty = document.createElement("p");
+            empty.textContent = "Список рекомендателей сейчас недоступен.";
+            list.append(empty);
+        }
+        dropdown.addEventListener("keydown", (event) => {
+            if (event.key === "Escape" && dropdown.open) {
+                event.preventDefault();
+                dropdown.open = false;
+                summary.focus();
+            }
+        });
+        dropdown.append(summary, list);
+        host.replaceChildren(dropdown);
+        set(preferred);
+        return { get, set, size: people.size };
+    };
+
+    if (!document.getElementById("access-form")) return;
     const telegram = window.Telegram?.WebApp;
     const cloudStorage = telegram?.isVersionAtLeast?.("6.9")
         ? telegram.CloudStorage
@@ -21,7 +93,8 @@
     telegram?.expand();
 
     const candidates = parseCandidates();
-    renderRecommenders(candidates);
+    const picker = window.brainlabRecommenderPicker(recommenderGrid, candidates);
+    recommenderEmpty.hidden = picker.size > 0;
 
     function parseCandidates() {
         const raw = new URLSearchParams(window.location.search).get("rec");
@@ -43,65 +116,8 @@
         );
     }
 
-    function initials(label) {
-        const name = label.replace(/\(@[^)]*\)/g, "").trim() || label;
-        const words = name.replace(/^@/, "").split(/\s+/).filter(Boolean);
-        return words.slice(0, 2).map((word) => word[0].toUpperCase()).join("");
-    }
-
-    function renderRecommenders(items) {
-        if (!items.length) {
-            recommenderGrid.hidden = true;
-            recommenderEmpty.hidden = false;
-            return;
-        }
-        for (const item of items) {
-            const card = document.createElement("label");
-            card.className = "server-card";
-
-            const input = document.createElement("input");
-            input.type = "checkbox";
-            input.name = "recommender";
-            input.value = String(item.id);
-
-            const check = document.createElement("span");
-            check.className = "server-check";
-            check.setAttribute("aria-hidden", "true");
-            check.textContent = "✓";
-
-            const kicker = document.createElement("span");
-            kicker.className = "server-kicker";
-            kicker.textContent = initials(item.label) || "·";
-
-            const name = document.createElement("b");
-            name.textContent = item.label;
-
-            card.append(input, check, kicker, name);
-            recommenderGrid.append(card);
-        }
-    }
-
-    function selectedRecommenders() {
-        const checked = Array.from(
-            recommenderGrid.querySelectorAll('input[name="recommender"]:checked'),
-        );
-        const ids = checked.map((input) => Number(input.value));
-        const labels = checked.map(
-            (input) =>
-                candidates.find((item) => item.id === Number(input.value))?.label
-                || "",
-        );
-        return { ids, labels };
-    }
-
-    function applySelectedIds(ids) {
-        const wanted = new Set((ids || []).map(Number));
-        for (const input of recommenderGrid.querySelectorAll(
-            'input[name="recommender"]',
-        )) {
-            input.checked = wanted.has(Number(input.value));
-        }
-    }
+    const selectedRecommenders = picker.get;
+    const applySelectedIds = picker.set;
 
     function loadDraft() {
         const finish = (rawDraft) => {
