@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <title>BRAIn Lab — доступы</title>
-    <link rel="stylesheet" href="access-form.css?v=budgets-20261214">
+    <link rel="stylesheet" href="access-form.css?v=recommenders-20261214">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -128,6 +128,13 @@
                 </div>
             </section>
 
+            <section id="server-recommenders" class="form-section" aria-labelledby="server-recommender-title" hidden>
+                <div class="section-number">05</div>
+                <div class="section-content">
+                    <h2 id="server-recommender-title">Рекомендатели</h2>
+                    <div id="server-recommender-picker"></div>
+                </div>
+            </section>
             <div id="form-error" class="form-error" role="alert" hidden></div>
 
             <div class="submit-dock">
@@ -152,10 +159,10 @@
                             <textarea name="models" rows="3" maxlength="970" placeholder="provider/model" required></textarea>
                             <small>До шести ID, через запятую или с новой строки. <a target="_blank" rel="noopener noreferrer">Открыть каталог</a></small>
                         </label>
-                        <label class="field">
-                            <span>Рекомендатель</span>
-                            <select name="recommender_id" required><option value="">Выберите рекомендателя</option></select>
-                        </label>
+                        <div class="field">
+                            <span>Рекомендатели</span>
+                            <div class="model-extension-recommenders"></div>
+                        </div>
                         <button class="model-key-button" type="submit">Отправить на согласование</button>
                     </form>
                 </template>
@@ -314,10 +321,9 @@
                             <select name="lead_id" required><option value="">Выберите рекомендателя</option></select>
                         </label>
                         <div id="subscription-budget" hidden>
-                            <p class="section-hint">Выберите рекомендателей и укажите, какую долю чека покрывает каждый.</p>
-                            <div id="subscription-shares"></div>
-                            <button type="button" class="model-key-button" id="subscription-add-share">＋ Добавить рекомендателя</button>
-                            <p id="subscription-share-total" class="section-hint" aria-live="polite"></p>
+                            <div id="subscription-budget-picker"></div>
+                            <div id="subscription-shares" hidden></div>
+                            <p id="subscription-share-total" class="section-hint" aria-live="polite" hidden></p>
                             <label class="field" id="subscription-usd-field" hidden>
                                 <span>Эквивалент в USD по чеку или выписке</span>
                                 <input name="budget_usd" type="text" inputmode="decimal" maxlength="12" disabled placeholder="20.00">
@@ -381,6 +387,7 @@
             </section>
         </template>
     </main>
-    <script src="server-form.js?v=model-forms-20261214"></script>
+    <script src="access-form.js?v=recommenders-20261214"></script>
+    <script src="server-form.js?v=recommenders-20261214"></script>
 </body>
 </html>
