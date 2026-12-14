@@ -289,7 +289,8 @@
         const otherProvider = fields.namedItem("other_provider");
         const tariff = fields.namedItem("tariff");
         const version = urlParameters.get("subscription_version");
-        const payerSelection = version === "4";
+        const budgetEnabled = version === "5";
+        const payerSelection = version === "4" || budgetEnabled;
         const uploadEnabled = version === "3" || payerSelection;
         const expanded = version === "2" || uploadEnabled;
         if (expanded) {
@@ -309,7 +310,17 @@
         const errorBox = form.querySelector("#subscription-error");
         const submit = form.querySelector("button[type=submit]");
         const leadKey = "brainlab_subscription_recommender_v1";
+        const budget = form.querySelector("#subscription-budget");
+        const sharesHost = form.querySelector("#subscription-shares");
+        const sharesTotal = form.querySelector("#subscription-share-total");
+        const addShareButton = form.querySelector("#subscription-add-share");
+        const usdField = fields.namedItem("budget_usd");
+        const usdRow = usdField.closest("label");
+        const currencyField = fields.namedItem("currency");
+        const amountField = fields.namedItem("amount");
+        const applicantsId = Number(urlParameters.get("actor"));
         let leadTouched = false;
+        let roster = [];
         const receiptSlot = form.querySelector("#subscription-receipts");
         const attachments = uploadEnabled ? initReceiptFiles(receiptSlot, showError) : null;
         if (uploadEnabled) {
@@ -320,6 +331,7 @@
         telegram?.expand();
         try {
             const options = JSON.parse(urlParameters.get("recommenders") || "[]");
+            roster = options.filter((option) => Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string");
             if (payerSelection) {
                 payer.add(new Option("Я оплатил(а) сам(а)", "self"));
                 const payers = JSON.parse(urlParameters.get("payers") || "{}");
@@ -328,6 +340,7 @@
                         payer.add(new Option(label, id));
                     }
                 }
+                if (budgetEnabled) payer.value = "self";
             }
             for (const option of options) {
                 if (Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string") {
@@ -337,7 +350,13 @@
         } catch {
             // The bot supplies the eligible approvers each time the form opens.
         }
-        if (lead.options.length < 2 && !payerSelection) {
+        if (budgetEnabled) {
+            fields.namedItem("mode").value = "self";
+            form.querySelector(".server-grid").hidden = true;
+            document.getElementById("form-title").textContent = "Учесть оплаченный чек";
+            submit.querySelector("span").textContent = "Сохранить чек";
+        }
+        if (lead.options.length < 2 && (!payerSelection || budgetEnabled)) {
             showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
             submit.disabled = true;
             return;
@@ -346,6 +365,116 @@
         function showError(text) {
             errorBox.textContent = text;
             errorBox.hidden = !text;
+        }
+
+        function readShares() {
+            return [...sharesHost.children].map((row) => ({
+                lead_id: Number(row.querySelector("select").value),
+                percent: Number(row.querySelector("input").value),
+            }));
+        }
+
+        function moneyCents(value) {
+            const normalized = value.trim().replace(",", ".");
+            if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return 0;
+            const [whole, fraction = ""] = normalized.split(".");
+            return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+        }
+
+        function updateShares() {
+            const shares = readShares();
+            const sum = shares.reduce((total, share) => total + share.percent, 0);
+            const ids = new Set(shares.map(({ lead_id }) => lead_id).filter(Boolean));
+            const total = moneyCents(currencyField.value === "USD" ? amountField.value : usdField.value);
+            const ranked = shares.map((share) => ({
+                ...share, cents: Math.floor(total * share.percent / 100), remainder: (total * share.percent) % 100,
+            }));
+            if (sum === 100) {
+                let left = total - ranked.reduce((cents, share) => cents + share.cents, 0);
+                for (const share of [...ranked].sort((a, b) => b.remainder - a.remainder || a.lead_id - b.lead_id)) {
+                    if (left === 0) break;
+                    share.cents += 1;
+                    left -= 1;
+                }
+            }
+            [...sharesHost.children].forEach((row, index) => {
+                const select = row.querySelector("select");
+                for (const option of select.options) {
+                    const id = Number(option.value);
+                    option.disabled = id > 0 && id !== shares[index].lead_id && ids.has(id);
+                }
+                row.querySelector("output").textContent = total > 0 && shares[index].percent
+                    ? new Intl.NumberFormat("ru", { style: "currency", currency: "USD" }).format(ranked[index].cents / 100)
+                    : "";
+            });
+            sharesTotal.textContent = `Распределено ${sum}% из 100%`;
+            addShareButton.disabled = shares.length >= Math.min(6, roster.length);
+        }
+
+        function addShare(id = 0, percent = 0) {
+            const row = document.createElement("div");
+            row.className = "budget-share";
+            const person = document.createElement("label");
+            person.className = "field";
+            const personTitle = document.createElement("span");
+            personTitle.textContent = "Рекомендатель";
+            const select = document.createElement("select");
+            select.required = true;
+            select.add(new Option("Выберите из списка", ""));
+            for (const option of roster) {
+                select.add(new Option(option.id === applicantsId ? option.label + " (я)" : option.label, String(option.id)));
+            }
+            select.value = id ? String(id) : "";
+            person.append(personTitle, select);
+            const part = document.createElement("label");
+            part.className = "field";
+            const partTitle = document.createElement("span");
+            partTitle.textContent = "Доля, %";
+            const input = document.createElement("input");
+            input.type = "number";
+            input.inputMode = "numeric";
+            input.min = "1";
+            input.max = "100";
+            input.step = "1";
+            input.required = true;
+            if (percent) input.value = String(percent);
+            part.append(partTitle, input);
+            const output = document.createElement("output");
+            output.className = "section-hint";
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "model-key-button";
+            remove.textContent = "Убрать";
+            remove.addEventListener("click", () => {
+                row.remove();
+                if (!sharesHost.children.length) addShare(0, 100);
+                updateShares();
+            });
+            row.append(person, part, output, remove);
+            sharesHost.append(row);
+            updateShares();
+        }
+
+        if (budgetEnabled) {
+            let preferred = [];
+            try {
+                const saved = JSON.parse(urlParameters.get("preferred") || "[]");
+                preferred = [...new Set(saved)].filter((id) => roster.some((option) => option.id === id)).slice(0, 6);
+            } catch {
+                // A missing preference leaves the recommender to be selected in the form.
+            }
+            if (!preferred.length && roster.some((option) => option.id === applicantsId)) preferred = [applicantsId];
+            if (preferred.length) {
+                const share = Math.floor(100 / preferred.length);
+                preferred.forEach((id, index) => addShare(id, share + (index < 100 % preferred.length ? 1 : 0)));
+            } else {
+                addShare(0, 100);
+            }
+            addShareButton.addEventListener("click", () => {
+                const sum = readShares().reduce((total, share) => total + share.percent, 0);
+                addShare(0, Math.max(0, 100 - sum));
+            });
+            form.addEventListener("input", updateShares);
         }
 
         function updateFields() {
@@ -376,7 +505,12 @@
             lead.disabled = asksForPayer;
             lead.required = !asksForPayer;
             const heading = form.querySelector("#subscription-approval");
-            heading.textContent = asksForPayer ? "О платеже" : "Согласование";
+            heading.textContent = budgetEnabled ? "Из чьих бюджетов учесть чек" : (asksForPayer ? "О платеже" : "Согласование");
+            budget.hidden = !budgetEnabled;
+            usdRow.hidden = !budgetEnabled || !currencyField.value || currencyField.value === "USD";
+            usdField.disabled = usdRow.hidden;
+            usdField.required = !usdRow.hidden;
+            if (budgetEnabled) updateShares();
         }
 
         function chooseLead(ids) {
@@ -414,10 +548,17 @@
                 showError("Укажите почту или ник аккаунта.");
                 return;
             }
+            const budgetShares = budgetEnabled ? readShares() : [];
+            if (budgetEnabled && (budgetShares.reduce((sum, share) => sum + share.percent, 0) !== 100
+                || new Set(budgetShares.map((share) => share.lead_id)).size !== budgetShares.length)) {
+                showError("Выберите разных рекомендателей. Сумма долей должна быть 100%.");
+                return;
+            }
             const data = JSON.stringify({
                 ...payload,
                 version: 1, kind: "subscription_request", lead_id: lead.disabled ? 0 : Number(lead.value),
                 term_months: Number(term.value),
+                ...(budgetEnabled ? { budget_shares: budgetShares } : {}),
             });
             if (uploadEnabled) {
                 if (payload.mode === "self" && !attachments.length) {
@@ -638,14 +779,15 @@
 
     async function initModelKeys(provider) {
         const title = provider === "openrouter" ? "OpenRouter" : "DeepInfra";
-        const view = provider === "deepinfra" ? urlParameters.get("view") : null;
+        const requestedView = urlParameters.get("view");
+        const view = ["new", "extend"].includes(requestedView) ? requestedView : null;
         const requestedKey = view === "extend" ? urlParameters.get("request") : null;
         const path = "/models/" + provider + (requestedKey ? "?request=" + encodeURIComponent(requestedKey) : "");
         const template = document.getElementById("model-keys-template");
         const root = template.content.firstElementChild.cloneNode(true);
         document.getElementById("server-form").replaceWith(root);
         const heading = document.getElementById("form-title");
-        heading.textContent = view === "new" ? "Новый ключ DeepInfra" : (view === "extend" ? "Модели ключа DeepInfra" : title);
+        heading.textContent = view === "new" ? `Новый ключ ${title}` : (view === "extend" ? `Модели ключа ${title}` : title);
         document.title = "BRAIn Lab · " + heading.textContent;
         if (view) root.querySelector("#model-keys-title").hidden = true;
         telegram?.ready();
@@ -735,7 +877,7 @@
             mount.replaceChildren();
             if (view === "new") {
                 if (data.new_allowed === false) {
-                    result.textContent = "У вас уже есть действующая заявка DeepInfra. Чтобы получить выданный ключ или добавить к нему модели, нажмите DeepInfra в боте.";
+                    result.textContent = `У вас уже есть действующая заявка на ${title}. Откройте ${title} в боте, чтобы получить ключ или добавить модели.`;
                     return;
                 }
                 if (!data.recommenders.length) {

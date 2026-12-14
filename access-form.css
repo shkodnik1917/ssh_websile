@@ -715,3 +715,20 @@ textarea {
     cursor: pointer;
 }
 .model-key-button:disabled { opacity: .6; cursor: wait; }
+
+.budget-share {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(4rem, 0.35fr);
+    gap: 0.5rem 0.75rem;
+    align-items: end;
+    padding: 0.75rem 0;
+    border-bottom: 1px solid var(--tg-theme-section-separator-color, #dce5e9);
+}
+
+.budget-share .model-key-button {
+    justify-self: end;
+}
+
+#subscription-add-share {
+    margin-top: 0.75rem;
+}
