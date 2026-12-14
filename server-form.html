@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <title>BRAIn Lab — доступы</title>
-    <link rel="stylesheet" href="access-form.css?v=deepinfra-multi-20261213">
+    <link rel="stylesheet" href="access-form.css?v=budgets-20261214">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -313,6 +313,17 @@
                             <span>Рекомендатель</span>
                             <select name="lead_id" required><option value="">Выберите рекомендателя</option></select>
                         </label>
+                        <div id="subscription-budget" hidden>
+                            <p class="section-hint">Выберите рекомендателей и укажите, какую долю чека покрывает каждый.</p>
+                            <div id="subscription-shares"></div>
+                            <button type="button" class="model-key-button" id="subscription-add-share">＋ Добавить рекомендателя</button>
+                            <p id="subscription-share-total" class="section-hint" aria-live="polite"></p>
+                            <label class="field" id="subscription-usd-field" hidden>
+                                <span>Эквивалент в USD по чеку или выписке</span>
+                                <input name="budget_usd" type="text" inputmode="decimal" maxlength="12" disabled placeholder="20.00">
+                                <small>Эта сумма нужна для бюджета. Возврат учитывается в валюте оплаты.</small>
+                            </label>
+                        </div>
                         <label class="field">
                             <span>Для какой задачи <i>необязательно</i></span>
                             <textarea name="purpose" maxlength="240" rows="2"></textarea>
@@ -370,6 +381,6 @@
             </section>
         </template>
     </main>
-    <script src="server-form.js?v=subscription-billing-20261213"></script>
+    <script src="server-form.js?v=model-forms-20261214"></script>
 </body>
 </html>
