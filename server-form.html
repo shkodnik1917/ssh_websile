@@ -190,8 +190,13 @@
                 <section class="form-section" aria-labelledby="deepinfra-access-title">
                     <div class="section-content field-wide">
                         <h2 id="deepinfra-access-title">Срок и лимит</h2>
-                        <p class="section-hint">Ключ открывает все модели, доступные в аккаунте лаборатории.</p>
+                        <p class="section-hint" id="model-all-hint">Ключ открывает все модели, доступные в аккаунте лаборатории.</p>
                         <div class="field-grid">
+                            <label class="field field-wide" id="deepinfra-model-row">
+                                <span>Модель DeepInfra</span>
+                                <input name="model" type="text" maxlength="160" placeholder="provider/model" autocapitalize="none" spellcheck="false">
+                                <small>DeepInfra даёт ключ с денежным лимитом на одну модель. <a href="https://deepinfra.com/models" target="_blank" rel="noopener noreferrer">Каталог моделей</a></small>
+                            </label>
                             <label class="field field-wide">
                                 <span>Последний день доступа</span>
                                 <input name="access_term" type="date" required>
@@ -389,6 +394,6 @@
         </template>
     </main>
     <script src="access-form.js?v=recommenders-20261214"></script>
-    <script src="server-form.js?v=combined-ai-budget-20261214"></script>
+    <script src="server-form.js?v=deepinfra-model-budget-20261214"></script>
 </body>
 </html>
