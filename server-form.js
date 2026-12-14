@@ -402,6 +402,14 @@
 
         function updateShares() {
             if (!budgetPicker) return;
+            const last = sharesHost.lastElementChild?.querySelector("input");
+            if (last) {
+                const entered = [...sharesHost.children].slice(0, -1).map((row) => row.querySelector("input"));
+                const remaining = 100 - entered.reduce((sum, input) => sum + Number(input.value), 0);
+                const valid = entered.every((input) => input.validity.valid)
+                    && Number.isInteger(remaining) && remaining >= 1 && remaining <= 100;
+                last.value = valid ? String(remaining) : "";
+            }
             const shares = readShares();
             const sum = shares.reduce((total, share) => total + share.percent, 0);
             const total = moneyCents(currencyField.value === "USD" ? amountField.value : usdField.value);
@@ -421,7 +429,9 @@
                     ? new Intl.NumberFormat("ru", { style: "currency", currency: "USD" }).format(ranked[index].cents / 100)
                     : "";
             });
-            sharesTotal.textContent = `Распределено ${sum}% из 100%`;
+            sharesTotal.textContent = last && !last.value
+                ? "Укажите доли и оставьте последнему рекомендателю хотя бы 1%."
+                : `Распределено ${sum}% из 100%`;
         }
 
         function renderShares({ ids, labels }) {
@@ -438,14 +448,15 @@
                 const part = document.createElement("label");
                 part.className = "field";
                 const partTitle = document.createElement("span");
-                partTitle.textContent = "Доля, %";
+                partTitle.textContent = index === ids.length - 1 ? "Остаток, %" : "Доля, %";
                 const input = document.createElement("input");
                 input.type = "number";
                 input.inputMode = "numeric";
                 input.min = "1";
                 input.max = "100";
                 input.step = "1";
-                input.required = true;
+                input.readOnly = index === ids.length - 1;
+                input.required = !input.readOnly;
                 input.value = String(share + (index < 100 % ids.length ? 1 : 0));
                 part.append(partTitle, input);
                 const output = document.createElement("output");
@@ -540,8 +551,10 @@
                 showError("Укажите почту или ник аккаунта.");
                 return;
             }
+            if (budgetEnabled) updateShares();
             const budgetShares = budgetEnabled ? readShares() : [];
-            if (budgetEnabled && (budgetShares.reduce((sum, share) => sum + share.percent, 0) !== 100
+            if (budgetEnabled && (budgetShares.some((share) => share.percent < 1)
+                || budgetShares.reduce((sum, share) => sum + share.percent, 0) !== 100
                 || new Set(budgetShares.map((share) => share.lead_id)).size !== budgetShares.length)) {
                 showError("Выберите рекомендателей. Для нескольких человек сумма долей должна быть 100%.");
                 return;
