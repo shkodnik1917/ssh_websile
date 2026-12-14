@@ -307,8 +307,7 @@
         const tariff = fields.namedItem("tariff");
         const version = urlParameters.get("subscription_version");
         const budgetEnabled = version === "5";
-        const payerSelection = version === "4" || budgetEnabled;
-        const uploadEnabled = version === "3" || payerSelection;
+        const uploadEnabled = version === "3" || version === "4" || budgetEnabled;
         const expanded = version === "2" || uploadEnabled;
         if (expanded) {
             for (const [value, label] of [
@@ -319,9 +318,7 @@
         }
         const lead = fields.namedItem("lead_id");
         const paymentDate = fields.namedItem("paid_on");
-        const payer = fields.namedItem("receipt_payer");
         const leadRow = lead.closest("label");
-        const payerRow = payer.closest("label");
         const term = fields.namedItem("term_months");
         const card = form.querySelector("#subscription-account");
         const errorBox = form.querySelector("#subscription-error");
@@ -331,8 +328,6 @@
         const sharesHost = form.querySelector("#subscription-shares");
         const sharesTotal = form.querySelector("#subscription-share-total");
         const budgetPickerHost = form.querySelector("#subscription-budget-picker");
-        const transferRow = form.querySelector("#subscription-transfer");
-        const transfer = form.querySelector("#subscription-transfer-sent");
         let budgetPicker;
         const usdField = fields.namedItem("budget_usd");
         const usdRow = usdField.closest("label");
@@ -352,16 +347,6 @@
         try {
             const options = JSON.parse(urlParameters.get("recommenders") || "[]");
             roster = options.filter((option) => Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string");
-            if (payerSelection) {
-                payer.add(new Option("Я оплатил(а) сам(а)", "self"));
-                const payers = JSON.parse(urlParameters.get("payers") || "{}");
-                for (const [id, label] of Object.entries(payers)) {
-                    if (/^[0-9]{1,24}$/.test(id) && typeof label === "string") {
-                        payer.add(new Option(label, id));
-                    }
-                }
-                if (budgetEnabled) payer.value = "self";
-            }
             for (const option of options) {
                 if (Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string") {
                     lead.add(new Option(option.label, String(option.id)));
@@ -376,7 +361,7 @@
             document.getElementById("form-title").textContent = "Учесть оплаченный чек";
             submit.querySelector("span").textContent = "Сохранить чек";
         }
-        if (lead.options.length < 2 && (!payerSelection || budgetEnabled)) {
+        if (lead.options.length < 2) {
             showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
             submit.disabled = true;
             return;
@@ -436,17 +421,7 @@
                 : `Распределено ${sum}% из 100%`;
         }
 
-        function updateTransferOption(ids) {
-            const eligible = budgetEnabled && payer.value && payer.value !== "self"
-                && Number(payer.value) !== applicantsId && ids.includes(applicantsId);
-            transferRow.hidden = transfer.disabled = !eligible;
-            if (!eligible) transfer.checked = false;
-            transferRow.querySelector("b").textContent = ids.length > 1
-                ? "Я уже перевёл(а) свою часть" : "Я уже перевёл(а) всю сумму";
-        }
-
         function renderShares({ ids, labels }) {
-            updateTransferOption(ids);
             sharesHost.hidden = sharesTotal.hidden = ids.length < 2;
             sharesHost.replaceChildren();
             if (ids.length < 2) return;
@@ -512,23 +487,14 @@
             paymentDate.required = !dateRow.hidden;
             paymentDate.disabled = dateRow.hidden;
             receiptSlot.hidden = !uploadEnabled || mode !== "self";
-            const asksForPayer = payerSelection && mode === "self";
-            payerRow.hidden = !asksForPayer;
-            payer.disabled = !asksForPayer;
-            payer.required = asksForPayer;
-            leadRow.hidden = asksForPayer;
-            lead.disabled = asksForPayer;
-            lead.required = !asksForPayer;
-            const heading = form.querySelector("#subscription-approval");
-            heading.textContent = budgetEnabled ? "Из чьих бюджетов учесть чек" : (asksForPayer ? "О платеже" : "Согласование");
+            leadRow.hidden = lead.disabled = budgetEnabled;
+            lead.required = !budgetEnabled;
+            if (budgetEnabled) form.querySelector("#subscription-approval").textContent = "Из чьих бюджетов учесть чек";
             budget.hidden = !budgetEnabled;
             usdRow.hidden = !budgetEnabled || !currencyField.value || currencyField.value === "USD";
             usdField.disabled = usdRow.hidden;
             usdField.required = !usdRow.hidden;
-            if (budgetEnabled) {
-                updateTransferOption(budgetPicker.get().ids);
-                updateShares();
-            }
+            if (budgetEnabled) updateShares();
         }
 
         function chooseLead(ids) {
@@ -549,7 +515,6 @@
             if (lead.value) cloudStorage?.setItem(leadKey, lead.value);
         });
         form.addEventListener("input", () => showError(""));
-        payer.addEventListener("change", () => { transfer.checked = false; });
         form.addEventListener("change", updateFields);
         updateFields();
 
@@ -580,7 +545,6 @@
                 version: 1, kind: "subscription_request", lead_id: lead.disabled ? 0 : Number(lead.value),
                 term_months: Number(term.value),
                 ...(budgetEnabled ? { budget_shares: budgetShares } : {}),
-                ...(!transfer.disabled && transfer.checked ? { transfer_already_sent: true } : {}),
             });
             if (uploadEnabled) {
                 if (payload.mode === "self" && !attachments.length) {

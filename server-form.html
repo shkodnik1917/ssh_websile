@@ -288,10 +288,6 @@
                                 <b>Уже оплачено</b><small id="self-receipt-note">Приложите чек после заполнения формы</small>
                             </label>
                         </div>
-                        <label class="field" id="subscription-payer" hidden>
-                            <span>Кто оплатил подписку</span>
-                            <select name="receipt_payer" disabled><option value="">Выберите плательщика</option></select>
-                        </label>
                         <label class="field" id="subscription-date" hidden>
                             <span>Дата оплаты</span>
                             <input type="date" name="paid_on" disabled>
@@ -325,11 +321,6 @@
                             <div id="subscription-budget-picker"></div>
                             <div id="subscription-shares" hidden></div>
                             <p id="subscription-share-total" class="section-hint" aria-live="polite" hidden></p>
-                            <label class="switch-card" id="subscription-transfer" hidden>
-                                <input id="subscription-transfer-sent" type="checkbox" disabled>
-                                <span class="switch" aria-hidden="true"></span>
-                                <span><b>Я уже перевёл(а) деньги</b></span>
-                            </label>
                             <label class="field" id="subscription-usd-field" hidden>
                                 <span>Сумма в долларах ($) по чеку или выписке</span>
                                 <input name="budget_usd" type="text" inputmode="decimal" maxlength="12" disabled placeholder="20.00">
@@ -394,6 +385,6 @@
         </template>
     </main>
     <script src="access-form.js?v=recommenders-20261214"></script>
-    <script src="server-form.js?v=deepinfra-model-budget-20261214"></script>
+    <script src="server-form.js?v=self-paid-receipt-20261214"></script>
 </body>
 </html>
