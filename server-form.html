@@ -198,7 +198,7 @@
                                 <small>Доступ действует до конца указанного дня по UTC.</small>
                             </label>
                             <label class="field field-wide">
-                                <span>Максимальная сумма в месяц, USD</span>
+                                <span>Максимальная сумма в месяц ($)</span>
                                 <input name="monthly_limit" type="text" inputmode="decimal" maxlength="12" placeholder="10.00" required>
                             </label>
                         </div>
@@ -254,7 +254,7 @@
                                 <select name="currency" required>
                                     <option value="">Выберите</option>
                                     <option value="RUB">RUB</option>
-                                    <option value="USD">USD</option>
+                                    <option value="USD">$</option>
                                     <option value="EUR">EUR</option>
                                 </select>
                             </label>
@@ -326,7 +326,7 @@
                                 <span><b>Я уже перевёл(а) деньги</b><small>Плательщик подтвердит получение.</small></span>
                             </label>
                             <label class="field" id="subscription-usd-field" hidden>
-                                <span>Эквивалент в USD по чеку или выписке</span>
+                                <span>Сумма в долларах ($) по чеку или выписке</span>
                                 <input name="budget_usd" type="text" inputmode="decimal" maxlength="12" disabled placeholder="20.00">
                                 <small>Эта сумма нужна для бюджета. Возврат учитывается в валюте оплаты.</small>
                             </label>
@@ -389,6 +389,6 @@
         </template>
     </main>
     <script src="access-form.js?v=recommenders-20261214"></script>
-    <script src="server-form.js?v=receipt-transfer-all-models-20261214"></script>
+    <script src="server-form.js?v=combined-ai-budget-20261214"></script>
 </body>
 </html>

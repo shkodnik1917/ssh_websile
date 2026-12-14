@@ -428,7 +428,7 @@
             }
             [...sharesHost.children].forEach((row, index) => {
                 row.querySelector("output").textContent = total > 0 && shares[index]?.percent
-                    ? new Intl.NumberFormat("ru", { style: "currency", currency: "USD" }).format(ranked[index].cents / 100)
+                    ? formatDollars(ranked[index].cents)
                     : "";
             });
             sharesTotal.textContent = last && !last.value
@@ -820,9 +820,7 @@
         const actions = root.querySelector(".model-keys-actions");
         const mount = root.querySelector(".model-keys-mount");
         const date = (seconds) => new Date(seconds * 1000).toLocaleDateString("ru-RU", { timeZone: "UTC" });
-        const usd = (cents) => (cents / 100).toLocaleString("ru-RU", {
-            style: "currency", currency: "USD", currencyDisplay: "code",
-        });
+        const usd = formatDollars;
         const text = (tag, value, className = "") => {
             const node = document.createElement(tag);
             node.textContent = value;
@@ -983,6 +981,10 @@
             }
         }
         await reload();
+    }
+
+    function formatDollars(cents) {
+        return "$" + (cents / 100).toFixed(2);
     }
 
     function initModelForm(provider, portal) {
