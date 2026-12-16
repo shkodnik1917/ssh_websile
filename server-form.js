@@ -295,6 +295,92 @@
         telegram.sendData(data);
     });
 
+    function moneyCents(value) {
+        const normalized = value.trim().replace(",", ".");
+        if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return 0;
+        const [whole, fraction = ""] = normalized.split(".");
+        return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+    }
+
+    function budgetShareFields(sharesHost, sharesTotal, totalCents) {
+        let ids = [];
+        function readShares() {
+            if (ids.length === 1) return [{ lead_id: ids[0], percent: 100 }];
+            return [...sharesHost.children].map((row) => ({
+                lead_id: Number(row.dataset.lead), percent: Number(row.querySelector("input").value),
+            }));
+        }
+
+        function updateShares() {
+            const last = sharesHost.lastElementChild?.querySelector("input");
+            if (last) {
+                const entered = [...sharesHost.children].slice(0, -1).map((row) => row.querySelector("input"));
+                const remaining = 100 - entered.reduce((sum, input) => sum + Number(input.value), 0);
+                const valid = entered.every((input) => input.validity.valid)
+                    && Number.isInteger(remaining) && remaining >= 1 && remaining <= 100;
+                last.value = valid ? String(remaining) : "";
+            }
+            const shares = readShares();
+            const sum = shares.reduce((total, share) => total + share.percent, 0);
+            const total = totalCents();
+            const ranked = shares.map((share) => ({
+                ...share, cents: Math.floor(total * share.percent / 100), remainder: (total * share.percent) % 100,
+            }));
+            if (sum === 100) {
+                let left = total - ranked.reduce((cents, share) => cents + share.cents, 0);
+                for (const share of [...ranked].sort((a, b) => b.remainder - a.remainder || a.lead_id - b.lead_id)) {
+                    if (left === 0) break;
+                    share.cents += 1;
+                    left -= 1;
+                }
+            }
+            [...sharesHost.children].forEach((row, index) => {
+                row.querySelector("output").textContent = total > 0 && shares[index]?.percent
+                    ? formatDollars(ranked[index].cents)
+                    : "";
+            });
+            sharesTotal.textContent = last && !last.value
+                ? "Укажите доли и оставьте последнему рекомендателю хотя бы 1%."
+                : `Распределено ${sum}% из 100%`;
+        }
+
+        function renderShares({ ids: selected, labels }) {
+            ids = selected;
+            sharesHost.hidden = sharesTotal.hidden = ids.length < 2;
+            sharesHost.replaceChildren();
+            if (ids.length < 2) return;
+            const share = Math.floor(100 / ids.length);
+            for (const [index, id] of ids.entries()) {
+                const row = document.createElement("div");
+                row.className = "budget-share";
+                row.dataset.lead = String(id);
+                const name = document.createElement("span");
+                name.textContent = labels[index];
+                const part = document.createElement("label");
+                part.className = "field";
+                const partTitle = document.createElement("span");
+                partTitle.textContent = index === ids.length - 1 ? "Остаток, %" : "Доля, %";
+                const input = document.createElement("input");
+                input.type = "number";
+                input.inputMode = "numeric";
+                input.min = "1";
+                input.max = "100";
+                input.step = "1";
+                input.readOnly = index === ids.length - 1;
+                input.required = !input.readOnly;
+                input.value = String(share + (index < 100 % ids.length ? 1 : 0));
+                part.append(partTitle, input);
+                const output = document.createElement("output");
+                output.className = "section-hint";
+                row.append(name, part, output);
+                sharesHost.append(row);
+            }
+            updateShares();
+        }
+
+        return { render: renderShares, read: readShares, update: updateShares };
+    }
+
     function initSubscriptionForm() {
         const template = document.getElementById("subscription-template");
         const form = template.content.firstElementChild.cloneNode(true);
@@ -328,11 +414,13 @@
         const sharesHost = form.querySelector("#subscription-shares");
         const sharesTotal = form.querySelector("#subscription-share-total");
         const budgetPickerHost = form.querySelector("#subscription-budget-picker");
-        let budgetPicker;
         const usdField = fields.namedItem("budget_usd");
         const usdRow = usdField.closest("label");
         const currencyField = fields.namedItem("currency");
         const amountField = fields.namedItem("amount");
+        const allocation = budgetShareFields(
+            sharesHost, sharesTotal, () => moneyCents(currencyField.value === "USD" ? amountField.value : usdField.value),
+        );
         const applicantsId = Number(urlParameters.get("actor"));
         let leadTouched = false;
         let roster = [];
@@ -372,99 +460,17 @@
             errorBox.hidden = !text;
         }
 
-        function readShares() {
-            const { ids } = budgetPicker.get();
-            if (ids.length === 1) return [{ lead_id: ids[0], percent: 100 }];
-            return [...sharesHost.children].map((row) => ({
-                lead_id: Number(row.dataset.lead), percent: Number(row.querySelector("input").value),
-            }));
-        }
-
-        function moneyCents(value) {
-            const normalized = value.trim().replace(",", ".");
-            if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return 0;
-            const [whole, fraction = ""] = normalized.split(".");
-            return Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
-        }
-
-        function updateShares() {
-            if (!budgetPicker) return;
-            const last = sharesHost.lastElementChild?.querySelector("input");
-            if (last) {
-                const entered = [...sharesHost.children].slice(0, -1).map((row) => row.querySelector("input"));
-                const remaining = 100 - entered.reduce((sum, input) => sum + Number(input.value), 0);
-                const valid = entered.every((input) => input.validity.valid)
-                    && Number.isInteger(remaining) && remaining >= 1 && remaining <= 100;
-                last.value = valid ? String(remaining) : "";
-            }
-            const shares = readShares();
-            const sum = shares.reduce((total, share) => total + share.percent, 0);
-            const total = moneyCents(currencyField.value === "USD" ? amountField.value : usdField.value);
-            const ranked = shares.map((share) => ({
-                ...share, cents: Math.floor(total * share.percent / 100), remainder: (total * share.percent) % 100,
-            }));
-            if (sum === 100) {
-                let left = total - ranked.reduce((cents, share) => cents + share.cents, 0);
-                for (const share of [...ranked].sort((a, b) => b.remainder - a.remainder || a.lead_id - b.lead_id)) {
-                    if (left === 0) break;
-                    share.cents += 1;
-                    left -= 1;
-                }
-            }
-            [...sharesHost.children].forEach((row, index) => {
-                row.querySelector("output").textContent = total > 0 && shares[index]?.percent
-                    ? formatDollars(ranked[index].cents)
-                    : "";
-            });
-            sharesTotal.textContent = last && !last.value
-                ? "Укажите доли и оставьте последнему рекомендателю хотя бы 1%."
-                : `Распределено ${sum}% из 100%`;
-        }
-
-        function renderShares({ ids, labels }) {
-            sharesHost.hidden = sharesTotal.hidden = ids.length < 2;
-            sharesHost.replaceChildren();
-            if (ids.length < 2) return;
-            const share = Math.floor(100 / ids.length);
-            for (const [index, id] of ids.entries()) {
-                const row = document.createElement("div");
-                row.className = "budget-share";
-                row.dataset.lead = String(id);
-                const name = document.createElement("span");
-                name.textContent = labels[index];
-                const part = document.createElement("label");
-                part.className = "field";
-                const partTitle = document.createElement("span");
-                partTitle.textContent = index === ids.length - 1 ? "Остаток, %" : "Доля, %";
-                const input = document.createElement("input");
-                input.type = "number";
-                input.inputMode = "numeric";
-                input.min = "1";
-                input.max = "100";
-                input.step = "1";
-                input.readOnly = index === ids.length - 1;
-                input.required = !input.readOnly;
-                input.value = String(share + (index < 100 % ids.length ? 1 : 0));
-                part.append(partTitle, input);
-                const output = document.createElement("output");
-                output.className = "section-hint";
-                row.append(name, part, output);
-                sharesHost.append(row);
-            }
-            updateShares();
-        }
-
         if (budgetEnabled) {
             for (const item of roster) {
                 if (item.id === applicantsId) item.label += " (я)";
             }
             const preferred = readChoices("preferred").filter((id) => roster.some((option) => option.id === id));
             if (!preferred.length && roster.some((option) => option.id === applicantsId)) preferred.push(applicantsId);
-            budgetPicker = window.brainlabRecommenderPicker(budgetPickerHost, roster, {
-                preferred, maximum: 6, onChange: renderShares,
+            window.brainlabRecommenderPicker(budgetPickerHost, roster, {
+                preferred, maximum: 6, onChange: allocation.render,
             });
-            updateShares();
-            form.addEventListener("input", updateShares);
+            allocation.update();
+            form.addEventListener("input", allocation.update);
         }
 
         function updateFields() {
@@ -494,7 +500,7 @@
             usdRow.hidden = !budgetEnabled || !currencyField.value || currencyField.value === "USD";
             usdField.disabled = usdRow.hidden;
             usdField.required = !usdRow.hidden;
-            if (budgetEnabled) updateShares();
+            if (budgetEnabled) allocation.update();
         }
 
         function chooseLead(ids) {
@@ -532,8 +538,8 @@
                 showError("Укажите почту или ник аккаунта.");
                 return;
             }
-            if (budgetEnabled) updateShares();
-            const budgetShares = budgetEnabled ? readShares() : [];
+            if (budgetEnabled) allocation.update();
+            const budgetShares = budgetEnabled ? allocation.read() : [];
             if (budgetEnabled && (budgetShares.some((share) => share.percent < 1)
                 || budgetShares.reduce((sum, share) => sum + share.percent, 0) !== 100
                 || new Set(budgetShares.map((share) => share.lead_id)).size !== budgetShares.length)) {
@@ -887,7 +893,7 @@
                     result.textContent = "Список рекомендателей сейчас недоступен.";
                     return;
                 }
-                initModelForm(provider, { mount, choices: data.recommenders, preferred: data.preferred, submit, reload });
+                initModelForm(provider, { mount, choices: data.recommenders, preferred: data.preferred, funded: data.funded, submit, reload });
                 return;
             }
             if (view === "extend") {
@@ -944,7 +950,7 @@
             if (!cards.children.length) cards.append(text("p", "Бот ещё не выдавал вам ключи."));
             if (!active && data.recommenders.length) {
                 actions.append(button("＋ Новая заявка", () => initModelForm(provider, {
-                    mount, choices: data.recommenders, preferred: data.preferred, submit, reload,
+                    mount, choices: data.recommenders, preferred: data.preferred, funded: data.funded, submit, reload,
                 })));
                 return;
             }
@@ -1031,7 +1037,20 @@
             Number.isSafeInteger(choice?.id) && choice.id > 0 && typeof choice.label === "string"
         ) : [];
         const preferred = portal?.preferred || [].concat(urlParameters.get("preferred") || []);
-        const picker = window.brainlabRecommenderPicker(recommenders, choices, { preferred });
+        const funded = portal?.funded || urlParameters.get("funding") === "1";
+        const allocation = funded ? budgetShareFields(
+            form.querySelector("#model-budget-shares"), form.querySelector("#model-budget-total"),
+            () => moneyCents(monthlyLimit.value),
+        ) : null;
+        if (funded) {
+            form.querySelector("#deepinfra-recommender-title").textContent = "Рекомендатели и бюджеты";
+            form.querySelector("#deepinfra-recommender-title + p").textContent =
+                "Выберите лидов, из чьих бюджетов учесть расход. Каждый согласует свою долю.";
+            form.addEventListener("input", allocation.update);
+        }
+        const picker = window.brainlabRecommenderPicker(recommenders, choices, {
+            preferred, maximum: funded ? 6 : 16, onChange: allocation?.render,
+        });
 
         function showError(text) {
             formError.textContent = text;
@@ -1117,11 +1136,19 @@
                 showError("Выберите хотя бы одного рекомендателя.");
                 return;
             }
+            allocation?.update();
+            const shares = allocation?.read();
+            if (shares && (shares.some((share) => share.percent < 1)
+                || shares.reduce((total, share) => total + share.percent, 0) !== 100)) {
+                showError("Распределите 100% между выбранными лидами.");
+                return;
+            }
             const data = JSON.stringify({
                 version: 1,
                 kind: provider + "_request",
                 ...payload,
                 recommender_ids: recommenderIds,
+                ...(shares ? { budget_shares: shares } : {}),
             });
             if (new TextEncoder().encode(data).length > 4096) {
                 showError("Укоротите описание задач. Заявка не помещается в сообщение Telegram.");
