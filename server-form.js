@@ -625,25 +625,40 @@
         return files;
     }
 
-    async function receiptRequest(path, body) {
+    async function receiptRequest(path, body, format = "json") {
         if (!telegram?.initData) throw new Error("Откройте форму из личного чата с ботом.");
-        let response;
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), body ? 65000 : 15000);
         try {
-            response = await fetch(receiptApi + path, {
+            const response = await fetch(receiptApi + path, {
                 method: body ? "POST" : "GET",
                 body,
                 credentials: "omit",
                 cache: "no-store",
                 headers: { "X-Telegram-Init-Data": telegram.initData },
+                signal: controller.signal,
             });
-        } catch {
-            throw new Error("Сервис сейчас недоступен. Попробуйте ещё раз.");
+            if (!response.ok) {
+                const details = await response.json().catch((error) => {
+                    if (controller.signal.aborted) throw error;
+                    return null;
+                });
+                throw new Error(details?.error || "Сервис сейчас недоступен. Попробуйте ещё раз.");
+            }
+            return format === "blob" ? await response.blob() : await response.json();
+        } catch (error) {
+            if (controller.signal.aborted) {
+                throw new Error(body
+                    ? "Ответ не пришёл. Проверьте статус в чате с ботом перед повторной отправкой."
+                    : "Сервис слишком долго отвечает. Попробуйте загрузить ещё раз.");
+            }
+            if (error instanceof TypeError || error instanceof SyntaxError) {
+                throw new Error("Сервис сейчас недоступен. Попробуйте ещё раз.");
+            }
+            throw error;
+        } finally {
+            window.clearTimeout(timeout);
         }
-        if (!response.ok) {
-            const details = await response.json().catch(() => null);
-            throw new Error(details?.error || "Не удалось сохранить данные. Попробуйте ещё раз.");
-        }
-        return response;
     }
 
     async function sendReceiptForm(form, submit, showError, path, payload, files) {
@@ -657,7 +672,7 @@
         caption.textContent = files.length ? "Загружаю чеки…" : "Отправляю…";
         showError("");
         try {
-            const { message } = await (await receiptRequest(path, body)).json();
+            const { message } = await receiptRequest(path, body);
             const result = document.createElement("div");
             result.className = "receipt-success";
             result.setAttribute("role", "status");
@@ -697,7 +712,7 @@
         }
         const path = (isPayment ? "/payments/" : "/receipts/") + id;
         try {
-            const summary = await (await receiptRequest(path)).json();
+            const summary = await receiptRequest(path);
             panel.querySelector(".receipt-product").textContent = summary.product;
             if (isPayment) {
                 const submit = panel.querySelector("button[type=submit]");
@@ -728,7 +743,7 @@
                         save.disabled = true;
                         showError("");
                         try {
-                            const blob = await (await receiptRequest(path + "/" + index)).blob();
+                            const blob = await receiptRequest(path + "/" + index, undefined, "blob");
                             const link = document.createElement("a");
                             link.href = URL.createObjectURL(blob);
                             link.download = file.name;
@@ -748,6 +763,12 @@
             }
         } catch (error) {
             showError(error.message);
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "model-key-button";
+            retry.textContent = "Повторить загрузку";
+            retry.addEventListener("click", () => window.location.reload());
+            panel.append(retry);
         }
     }
 
@@ -798,7 +819,7 @@
             return element;
         }
         async function submit(data) {
-            return (await receiptRequest(path, JSON.stringify(data))).json();
+            return receiptRequest(path, JSON.stringify(data));
         }
         async function keyAction(element) {
             element.disabled = true;
@@ -843,14 +864,14 @@
         }
         async function reload(message = "") {
             result.textContent = message || "Загружаю ключи…";
+            if (view && message) return;
             try {
-                const data = await (await receiptRequest(path)).json();
+                const data = await receiptRequest(path);
                 result.textContent = message;
-                if (view && message) return;
                 render(data);
             } catch (error) {
-                result.textContent = error.message;
-                if (!actions.children.length) actions.append(button("Повторить", () => reload()));
+                result.textContent = message ? message + " " + error.message : error.message;
+                actions.replaceChildren(button("Повторить загрузку", () => reload(message)));
             }
         }
         function render(data) {
