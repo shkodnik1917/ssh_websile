@@ -893,7 +893,10 @@
                     result.textContent = "Список рекомендателей сейчас недоступен.";
                     return;
                 }
-                initModelForm(provider, { mount, choices: data.recommenders, preferred: data.preferred, funded: data.funded, submit, reload });
+                initModelForm(provider, {
+                    mount, choices: data.recommenders, preferred: data.preferred,
+                    selfBudget: data.self_budget, funded: data.funded, submit, reload,
+                });
                 return;
             }
             if (view === "extend") {
@@ -950,7 +953,8 @@
             if (!cards.children.length) cards.append(text("p", "Бот ещё не выдавал вам ключи."));
             if (!active && data.recommenders.length) {
                 actions.append(button("＋ Новая заявка", () => initModelForm(provider, {
-                    mount, choices: data.recommenders, preferred: data.preferred, funded: data.funded, submit, reload,
+                    mount, choices: data.recommenders, preferred: data.preferred,
+                    selfBudget: data.self_budget, funded: data.funded, submit, reload,
                 })));
                 return;
             }
@@ -1038,6 +1042,7 @@
         ) : [];
         const preferred = portal?.preferred || [].concat(urlParameters.get("preferred") || []);
         const funded = portal?.funded || urlParameters.get("funding") === "1";
+        const selfBudget = funded ? Number(portal?.selfBudget ?? urlParameters.get("self_budget")) : 0;
         const allocation = funded ? budgetShareFields(
             form.querySelector("#model-budget-shares"), form.querySelector("#model-budget-total"),
             () => moneyCents(monthlyLimit.value),
@@ -1081,8 +1086,10 @@
                     form.elements.namedItem(field).value = draft[field];
                 }
             }
-            const saved = Array.isArray(draft?.recommender_ids) ? draft.recommender_ids : [draft?.recommender_id];
-            picker.set(saved);
+            if (!selfBudget || draft?.self_budget === selfBudget) {
+                const saved = Array.isArray(draft?.recommender_ids) ? draft.recommender_ids : [draft?.recommender_id];
+                picker.set(saved);
+            }
             if (!picker.get().ids.length) preferProfileRecommender();
             activityCount.textContent = String(activity.value.length);
         });
@@ -1108,7 +1115,7 @@
                 window.clearTimeout(saveTimer);
                 saveTimer = window.setTimeout(() => {
                     cloudStorage.setItem(draftKey, JSON.stringify({
-                        ...fieldValues(), recommender_ids: picker.get().ids,
+                        ...fieldValues(), recommender_ids: picker.get().ids, self_budget: selfBudget,
                     }));
                 }, 250);
             }
@@ -1162,6 +1169,7 @@
             cloudStorage?.setItem(draftKey, JSON.stringify({
                 ...payload,
                 recommender_ids: recommenderIds,
+                self_budget: selfBudget,
             }));
             submitButton.disabled = true;
             submitButton.querySelector("span").textContent = "Отправляю…";
