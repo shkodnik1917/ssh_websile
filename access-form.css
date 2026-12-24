@@ -666,6 +666,40 @@ textarea {
     border-radius: 10px;
 }
 
+.receipt-file-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.receipt-file-preview {
+    width: 52px;
+    height: 58px;
+    flex: none;
+    object-fit: cover;
+    border-radius: 6px;
+    background: var(--surface);
+}
+
+.receipt-file-actions {
+    display: grid;
+    justify-items: end;
+}
+
+.receipt-paste {
+    min-height: 36px;
+    justify-self: start;
+    color: var(--accent);
+    background: none;
+    border: 0;
+    cursor: pointer;
+}
+
+.receipt-summary p {
+    margin: 0 0 6px;
+}
+
 .receipt-file-list li span {
     overflow-wrap: anywhere;
 }
