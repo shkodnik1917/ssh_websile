@@ -13,8 +13,8 @@
         initReceiptPage(provider);
         return;
     }
-    if (provider === "subscription") {
-        initSubscriptionForm();
+    if (provider === "subscription" || provider === "subscription_edit") {
+        initSubscriptionForm(provider === "subscription_edit");
         return;
     }
     if (provider === "deepinfra" || provider === "openrouter") {
@@ -344,7 +344,7 @@
                 : `Распределено ${sum}% из 100%`;
         }
 
-        function renderShares({ ids: selected, labels }) {
+        function renderShares({ ids: selected, labels }, existing = null) {
             ids = selected;
             sharesHost.hidden = sharesTotal.hidden = ids.length < 2;
             sharesHost.replaceChildren();
@@ -368,7 +368,7 @@
                 input.step = "1";
                 input.readOnly = index === ids.length - 1;
                 input.required = !input.readOnly;
-                input.value = String(share + (index < 100 % ids.length ? 1 : 0));
+                input.value = String(existing?.get(id) ?? (share + (index < 100 % ids.length ? 1 : 0)));
                 part.append(partTitle, input);
                 const output = document.createElement("output");
                 output.className = "section-hint";
@@ -381,6 +381,22 @@
         return { render: renderShares, read: readShares, update: updateShares };
     }
 
+    function bindReceiptDate(input) {
+        if (input.type === "date") return;
+        input.addEventListener("input", (event) => {
+            if (event.isComposing) return;
+            const value = input.value;
+            const iso = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(value);
+            const digits = iso ? iso[3] + iso[2] + iso[1] : value.replace(/[^0-9]/g, "").slice(0, 8);
+            const display = [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join(" ");
+            if (display === value) return;
+            const beforeCursor = value.slice(0, input.selectionStart).replace(/[^0-9]/g, "").length;
+            const cursor = iso ? display.length : beforeCursor + Number(beforeCursor > 2) + Number(beforeCursor > 4);
+            input.value = display;
+            input.setSelectionRange(cursor, cursor);
+        });
+    }
+
     function receiptDateValue(input) {
         if (input.type === "date") return input.value;
         const parts = /^([0-9]{2})[. ]?([0-9]{2})[. ]?([0-9]{4})$/.exec(input.value.trim());
@@ -389,21 +405,58 @@
         const iso = year + "-" + month + "-" + day;
         const date = new Date(iso + "T00:00:00Z");
         if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return "";
-        input.value = day + "." + month + "." + year;
+        input.value = [day, month, year].join(" ");
         return iso;
     }
 
-    function initSubscriptionForm() {
+    async function initSubscriptionForm(editing) {
         const template = document.getElementById("subscription-template");
         const form = template.content.firstElementChild.cloneNode(true);
         document.getElementById("server-form").replaceWith(form);
-        document.getElementById("form-title").textContent = "Другие провайдеры";
-        document.title = "BRAIn Lab — подписки";
+        document.getElementById("form-title").textContent = editing ? "Редактировать чек" : "Другие провайдеры";
+        document.title = "BRAIn Lab — чеки";
         const fields = form.elements;
+        const errorBox = form.querySelector("#subscription-error");
+        const submit = form.querySelector("button[type=submit]");
+        const requestId = urlParameters.get("request_id") || "";
+        const path = editing ? "/receipt-edits/" + requestId : "/subscriptions";
+        let existing = null;
+        telegram?.ready();
+        telegram?.expand();
+        if (editing) {
+            submit.disabled = true;
+            submit.querySelector("span").textContent = "Загружаю чек…";
+            try {
+                if (!/^[A-Za-z0-9_-]{1,48}$/.test(requestId)) throw new Error("Откройте редактирование из «Моих чеков».");
+                existing = await receiptRequest(path);
+            } catch (error) {
+                showError(error.message);
+                submit.querySelector("span").textContent = "Откройте форму заново";
+                return;
+            }
+            if (existing.mode === "note") {
+                const note = fields.namedItem("purpose");
+                const heading = form.querySelector("#subscription-title");
+                const content = heading.parentElement;
+                heading.textContent = existing.title;
+                note.value = existing.purpose;
+                content.replaceChildren(heading, note.closest("label"));
+                [...form.querySelectorAll(".form-section")].slice(1).forEach((section) => section.remove());
+                document.getElementById("form-title").textContent = "Заметка к чеку";
+                submit.querySelector("span").textContent = "Сохранить заметку";
+                submit.disabled = false;
+                form.addEventListener("submit", async (event) => {
+                    event.preventDefault();
+                    if (submit.disabled || !form.reportValidity()) return;
+                    await sendReceiptForm(form, submit, showError, path, JSON.stringify({purpose: note.value.trim()}), []);
+                });
+                return;
+            }
+        }
         const productSelect = fields.namedItem("product");
         const otherProvider = fields.namedItem("other_provider");
         const tariff = fields.namedItem("tariff");
-        const version = urlParameters.get("subscription_version");
+        const version = editing ? "5" : urlParameters.get("subscription_version");
         const budgetEnabled = version === "5";
         const uploadEnabled = version === "3" || version === "4" || budgetEnabled;
         const expanded = version === "2" || uploadEnabled;
@@ -417,12 +470,10 @@
         }
         const lead = fields.namedItem("lead_id");
         const paymentDate = fields.namedItem("paid_on");
-        paymentDate.addEventListener("blur", () => receiptDateValue(paymentDate));
+        bindReceiptDate(paymentDate);
         const leadRow = lead.closest("label");
         const term = fields.namedItem("term_months");
         const card = form.querySelector("#subscription-account");
-        const errorBox = form.querySelector("#subscription-error");
-        const submit = form.querySelector("button[type=submit]");
         const leadKey = "brainlab_subscription_recommender_v1";
         const budget = form.querySelector("#subscription-budget");
         const sharesHost = form.querySelector("#subscription-shares");
@@ -435,7 +486,7 @@
         const allocation = budgetShareFields(
             sharesHost, sharesTotal, () => moneyCents(currencyField.value === "USD" ? amountField.value : usdField.value),
         );
-        const applicantsId = Number(urlParameters.get("actor"));
+        const applicantsId = editing ? Number(telegram?.initDataUnsafe?.user?.id) : Number(urlParameters.get("actor"));
         let leadTouched = false;
         let roster = [];
         const receiptSlot = form.querySelector("#subscription-receipts");
@@ -444,10 +495,8 @@
             form.querySelector("#self-receipt-note").textContent = "Добавьте чеки в этой форме";
         }
 
-        telegram?.ready();
-        telegram?.expand();
         try {
-            const options = JSON.parse(urlParameters.get("recommenders") || "[]");
+            const options = existing?.recommenders ?? JSON.parse(urlParameters.get("recommenders") || "[]");
             roster = options.filter((option) => Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string");
             for (const option of options) {
                 if (Number.isSafeInteger(option?.id) && option.id > 0 && typeof option.label === "string") {
@@ -460,8 +509,8 @@
         if (budgetEnabled) {
             fields.namedItem("mode").value = "self";
             form.querySelector(".server-grid").hidden = true;
-            document.getElementById("form-title").textContent = "Учесть оплаченный чек";
-            submit.querySelector("span").textContent = "Сохранить чек";
+            document.getElementById("form-title").textContent = editing ? "Редактировать чек" : "Учесть оплаченный чек";
+            submit.querySelector("span").textContent = editing ? "Сохранить изменения" : "Сохранить чек";
         }
         if (lead.options.length < 2) {
             showError("Список рекомендателей пуст. Откройте заявку заново в боте.");
@@ -474,16 +523,37 @@
             errorBox.hidden = !text;
         }
 
+        if (existing) {
+            productSelect.value = existing.product;
+            otherProvider.value = existing.other_provider;
+            tariff.value = existing.tariff;
+            amountField.value = existing.amount;
+            currencyField.value = existing.currency;
+            term.value = String(existing.term_months);
+            paymentDate.value = existing.paid_on.split("-").reverse().join(" ");
+            usdField.value = existing.budget_usd;
+            fields.namedItem("purpose").value = existing.purpose;
+            const hint = document.createElement("p");
+            hint.className = "section-hint";
+            hint.textContent = "Прикреплено файлов · " + existing.files.length + ". Новые файлы заменят текущие.";
+            receiptSlot.prepend(hint);
+        }
+
         if (budgetEnabled) {
             const rosterCount = form.querySelector("#subscription-budget-count");
             if (rosterCount) rosterCount.textContent = "Лиды BRAIn Lab · " + roster.length + " в списке";
             for (const item of roster) {
                 if (item.id === applicantsId) item.label += " (я)";
             }
-            const preferred = readChoices("preferred").filter((id) => roster.some((option) => option.id === id));
-            if (!preferred.length && roster.some((option) => option.id === applicantsId)) preferred.push(applicantsId);
+            let savedShares = existing ? new Map(existing.budget_shares.map((share) => [share.lead_id, share.percent])) : null;
+            const preferred = (savedShares ? [...savedShares.keys()] : readChoices("preferred"))
+                .filter((id) => roster.some((option) => option.id === id));
+            if (!editing && !preferred.length && roster.some((option) => option.id === applicantsId)) preferred.push(applicantsId);
             window.brainlabRecommenderPicker(budgetPickerHost, roster, {
-                preferred, maximum: 6, onChange: allocation.render,
+                preferred, maximum: 6, onChange: (selection) => {
+                    allocation.render(selection, savedShares);
+                    savedShares = null;
+                },
             });
             allocation.update();
             form.addEventListener("input", allocation.update);
@@ -541,6 +611,7 @@
         form.addEventListener("input", () => showError(""));
         form.addEventListener("change", updateFields);
         updateFields();
+        submit.disabled = false;
 
         form.addEventListener("submit", async (event) => {
             event.preventDefault();
@@ -555,7 +626,7 @@
             if (payload.mode === "self") {
                 payload.paid_on = receiptDateValue(paymentDate);
                 if (!payload.paid_on) {
-                    showError("Укажите дату оплаты в формате ДД.ММ.ГГГГ.");
+                    showError("Введите дату оплаты в порядке день, месяц, год.");
                     return;
                 }
             }
@@ -578,12 +649,12 @@
                 ...(budgetEnabled ? { budget_shares: budgetShares } : {}),
             });
             if (uploadEnabled) {
-                if (payload.mode === "self" && !attachments.length) {
+                if (payload.mode === "self" && !attachments.length && !existing?.files.length) {
                     showError("Приложите хотя бы один чек.");
                     return;
                 }
                 if (!lead.disabled) cloudStorage?.setItem(leadKey, lead.value);
-                await sendReceiptForm(form, submit, showError, "/subscriptions", data,
+                await sendReceiptForm(form, submit, showError, path, data,
                     payload.mode === "self" ? attachments : []);
                 return;
             }
@@ -753,7 +824,7 @@
                 const submit = panel.querySelector("button[type=submit]");
                 const files = initReceiptFiles(panel.querySelector(".receipt-slot"), showError);
                 const paymentDate = panel.elements.namedItem("paid_on");
-                paymentDate.addEventListener("blur", () => receiptDateValue(paymentDate));
+                bindReceiptDate(paymentDate);
                 panel.querySelector(".receipt-amount-label").textContent = "Фактическая сумма, " + summary.currency;
                 panel.elements.namedItem("amount").placeholder = "До " + summary.maximum;
                 submit.disabled = false;
@@ -766,7 +837,7 @@
                     }
                     const paidOn = receiptDateValue(paymentDate);
                     if (!paidOn) {
-                        showError("Укажите дату оплаты в формате ДД.ММ.ГГГГ.");
+                        showError("Введите дату оплаты в порядке день, месяц, год.");
                         return;
                     }
                     const payload = JSON.stringify({
