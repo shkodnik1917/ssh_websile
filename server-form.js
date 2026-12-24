@@ -381,6 +381,18 @@
         return { render: renderShares, read: readShares, update: updateShares };
     }
 
+    function receiptDateValue(input) {
+        if (input.type === "date") return input.value;
+        const parts = /^([0-9]{2})[. ]?([0-9]{2})[. ]?([0-9]{4})$/.exec(input.value.trim());
+        if (!parts) return "";
+        const [, day, month, year] = parts;
+        const iso = year + "-" + month + "-" + day;
+        const date = new Date(iso + "T00:00:00Z");
+        if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== iso) return "";
+        input.value = day + "." + month + "." + year;
+        return iso;
+    }
+
     function initSubscriptionForm() {
         const template = document.getElementById("subscription-template");
         const form = template.content.firstElementChild.cloneNode(true);
@@ -397,13 +409,15 @@
         const expanded = version === "2" || uploadEnabled;
         if (expanded) {
             for (const [value, label] of [
-                ["claude", "Claude"], ["grok", "Grok"], ["kimi", "Kimi"], ["other", "Другой провайдер"],
+                ["claude", "Claude"], ["grok", "Grok"], ["kimi", "Kimi"],
+                ["deepseek", "DeepSeek"], ["other", "Другой провайдер"],
             ]) {
                 productSelect.add(new Option(label, value));
             }
         }
         const lead = fields.namedItem("lead_id");
         const paymentDate = fields.namedItem("paid_on");
+        paymentDate.addEventListener("blur", () => receiptDateValue(paymentDate));
         const leadRow = lead.closest("label");
         const term = fields.namedItem("term_months");
         const card = form.querySelector("#subscription-account");
@@ -461,6 +475,8 @@
         }
 
         if (budgetEnabled) {
+            const rosterCount = form.querySelector("#subscription-budget-count");
+            if (rosterCount) rosterCount.textContent = "Лиды BRAIn Lab · " + roster.length + " в списке";
             for (const item of roster) {
                 if (item.id === applicantsId) item.label += " (я)";
             }
@@ -477,7 +493,9 @@
             const product = productSelect.value;
             const mode = fields.namedItem("mode").value;
             const yearly = term.querySelector('[value="12"]');
-            yearly.disabled = !product || product === "chatgpt";
+            term.closest("label").hidden = product === "deepseek";
+            term.disabled = product === "deepseek";
+            yearly.disabled = !product || product === "chatgpt" || term.disabled;
             otherProvider.required = expanded && product === "other";
             otherProvider.disabled = !otherProvider.required;
             otherProvider.closest("label").hidden = otherProvider.disabled;
@@ -533,6 +551,13 @@
             if (tariff.required && !payload.tariff || otherProvider.required && !payload.other_provider) {
                 showError("Укажите название провайдера и тариф.");
                 return;
+            }
+            if (payload.mode === "self") {
+                payload.paid_on = receiptDateValue(paymentDate);
+                if (!payload.paid_on) {
+                    showError("Укажите дату оплаты в формате ДД.ММ.ГГГГ.");
+                    return;
+                }
             }
             if (payload.mode === "help" && !payload.account_email && !payload.account_nick) {
                 showError("Укажите почту или ник аккаунта.");
@@ -634,7 +659,8 @@
     async function receiptRequest(path, body, format = "json") {
         if (!telegram?.initData) throw new Error("Откройте форму из личного чата с ботом.");
         const controller = new AbortController();
-        const timeout = window.setTimeout(() => controller.abort(), body ? 65000 : 15000);
+        const timeoutMs = body instanceof FormData ? 100000 : body ? 65000 : 15000;
+        const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
         try {
             const response = await fetch(receiptApi + path, {
                 method: body ? "POST" : "GET",
@@ -649,7 +675,10 @@
                     if (controller.signal.aborted) throw error;
                     return null;
                 });
-                throw new Error(details?.error || "Сервис сейчас недоступен. Попробуйте ещё раз.");
+                const fallback = response.status === 413
+                    ? "Общий размер чеков не должен превышать 10 МБ."
+                    : "Сервис сейчас недоступен. Попробуйте ещё раз.";
+                throw new Error(details?.error || fallback);
             }
             return format === "blob" ? await response.blob() : await response.json();
         } catch (error) {
@@ -723,6 +752,8 @@
             if (isPayment) {
                 const submit = panel.querySelector("button[type=submit]");
                 const files = initReceiptFiles(panel.querySelector(".receipt-slot"), showError);
+                const paymentDate = panel.elements.namedItem("paid_on");
+                paymentDate.addEventListener("blur", () => receiptDateValue(paymentDate));
                 panel.querySelector(".receipt-amount-label").textContent = "Фактическая сумма, " + summary.currency;
                 panel.elements.namedItem("amount").placeholder = "До " + summary.maximum;
                 submit.disabled = false;
@@ -733,7 +764,15 @@
                         showError("Приложите хотя бы один чек.");
                         return;
                     }
-                    const payload = JSON.stringify(Object.fromEntries(new FormData(panel)));
+                    const paidOn = receiptDateValue(paymentDate);
+                    if (!paidOn) {
+                        showError("Укажите дату оплаты в формате ДД.ММ.ГГГГ.");
+                        return;
+                    }
+                    const payload = JSON.stringify({
+                        amount: panel.elements.namedItem("amount").value.trim(),
+                        paid_on: paidOn,
+                    });
                     await sendReceiptForm(panel, submit, showError, path, payload, files);
                 });
             } else {
