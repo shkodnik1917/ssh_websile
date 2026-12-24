@@ -438,17 +438,35 @@
                 const note = fields.namedItem("purpose");
                 const heading = form.querySelector("#subscription-title");
                 const content = heading.parentElement;
+                const slot = form.querySelector("#subscription-receipts");
+                const summary = document.createElement("p");
+                summary.className = "section-hint";
+                summary.textContent = [existing.amount_label, existing.date_label].filter(Boolean).join(" · ");
                 heading.textContent = existing.title;
                 note.value = existing.purpose;
-                content.replaceChildren(heading, note.closest("label"));
+                slot.hidden = false;
+                content.replaceChildren(heading, summary, slot, note.closest("label"));
                 [...form.querySelectorAll(".form-section")].slice(1).forEach((section) => section.remove());
-                document.getElementById("form-title").textContent = "Заметка к чеку";
-                submit.querySelector("span").textContent = "Сохранить заметку";
+                const editable = Boolean(existing.allow_attachment_changes);
+                const attachments = initReceiptFiles(slot, showError, {
+                    requestId, saved: existing.attachments || [], editable,
+                });
+                document.getElementById("form-title").textContent = editable ? "Редактировать чек" : "Заметка к чеку";
+                submit.querySelector("span").textContent = editable ? "Сохранить изменения" : "Сохранить заметку";
                 submit.disabled = false;
                 form.addEventListener("submit", async (event) => {
                     event.preventDefault();
                     if (submit.disabled || !form.reportValidity()) return;
-                    await sendReceiptForm(form, submit, showError, path, JSON.stringify({purpose: note.value.trim()}), []);
+                    if (editable && !attachments.length) {
+                        showError("Прикрепите хотя бы один чек.");
+                        return;
+                    }
+                    const payload = { purpose: note.value.trim() };
+                    if (editable) {
+                        payload.keep_files = attachments.keep;
+                        payload.attachment_revision = existing.attachment_revision;
+                    }
+                    await sendReceiptForm(form, submit, showError, path, JSON.stringify(payload), attachments.uploads);
                 });
                 return;
             }
@@ -490,7 +508,8 @@
         let leadTouched = false;
         let roster = [];
         const receiptSlot = form.querySelector("#subscription-receipts");
-        const attachments = uploadEnabled ? initReceiptFiles(receiptSlot, showError) : null;
+        const saved = existing?.attachments ?? (existing?.files || []).map((name) => ({ name }));
+        const attachments = uploadEnabled ? initReceiptFiles(receiptSlot, showError, { requestId, saved }) : null;
         if (uploadEnabled) {
             form.querySelector("#self-receipt-note").textContent = "Добавьте чеки в этой форме";
         }
@@ -533,10 +552,6 @@
             paymentDate.value = existing.paid_on.split("-").reverse().join(" ");
             usdField.value = existing.budget_usd;
             fields.namedItem("purpose").value = existing.purpose;
-            const hint = document.createElement("p");
-            hint.className = "section-hint";
-            hint.textContent = "Прикреплено файлов · " + existing.files.length + ". Новые файлы заменят текущие.";
-            receiptSlot.prepend(hint);
         }
 
         if (budgetEnabled) {
@@ -647,15 +662,18 @@
                 version: 1, kind: "subscription_request", lead_id: lead.disabled ? 0 : Number(lead.value),
                 term_months: Number(term.value),
                 ...(budgetEnabled ? { budget_shares: budgetShares } : {}),
+                ...(existing?.attachment_revision ? {
+                    keep_files: attachments.keep, attachment_revision: existing.attachment_revision,
+                } : {}),
             });
             if (uploadEnabled) {
-                if (payload.mode === "self" && !attachments.length && !existing?.files.length) {
+                if (payload.mode === "self" && !attachments.length) {
                     showError("Приложите хотя бы один чек.");
                     return;
                 }
                 if (!lead.disabled) cloudStorage?.setItem(leadKey, lead.value);
                 await sendReceiptForm(form, submit, showError, path, data,
-                    payload.mode === "self" ? attachments : []);
+                    payload.mode === "self" ? attachments.uploads : []);
                 return;
             }
             if (!telegram?.sendData) {
@@ -673,58 +691,165 @@
         });
     }
 
-    function initReceiptFiles(slot, showError) {
+    function initReceiptFiles(slot, showError, { requestId = "", saved = [], editable = true } = {}) {
         const control = document.getElementById("receipt-files-template").content.cloneNode(true);
         slot.replaceChildren(control);
         const input = slot.querySelector('input[type="file"]');
+        const paste = slot.querySelector(".receipt-paste");
         const list = slot.querySelector("ul");
-        const files = [];
+        const files = saved.map((file, index) => ({ ...file, index }));
+        const imageType = /^image\/(jpeg|png|webp|heic|heif)$/i;
         const formatSize = (size) => new Intl.NumberFormat("ru", { maximumFractionDigits: 1 })
             .format(size / 1024 / 1024) + " МБ";
+
+        if (!editable) {
+            input.closest("label").hidden = true;
+            slot.querySelector(".receipt-upload-hint").hidden = true;
+        }
+
+        function blobFor(file) {
+            if (file.upload) return Promise.resolve(file.upload);
+            if (!file.blob) {
+                file.blob = receiptRequest("/receipts/" + requestId + "/" + file.index, undefined, "blob")
+                    .catch((error) => { file.blob = null; throw error; });
+            }
+            return file.blob;
+        }
+
+        function assetButton(label, file) {
+            const button = document.createElement("button");
+            button.type = "button";
+            button.textContent = label;
+            button.setAttribute("aria-label", label + " " + file.name);
+            return button;
+        }
 
         function redraw() {
             list.replaceChildren(...files.map((file, index) => {
                 const row = document.createElement("li");
-                const title = document.createElement("span");
-                title.textContent = file.name + " · " + formatSize(file.size);
-                const remove = document.createElement("button");
-                remove.type = "button";
-                remove.textContent = "Удалить";
-                remove.setAttribute("aria-label", "Удалить " + file.name);
-                remove.addEventListener("click", () => {
-                    files.splice(index, 1);
-                    showError("");
-                    redraw();
+                const meta = document.createElement("div");
+                meta.className = "receipt-file-meta";
+                const name = document.createElement("span");
+                name.textContent = file.name + (file.upload ? " · " + formatSize(file.upload.size) : "");
+                meta.append(name);
+                if (imageType.test(file.mime || "")) {
+                    const image = document.createElement("img");
+                    image.className = "receipt-file-preview";
+                    image.alt = "Фото чека " + (index + 1);
+                    image.hidden = true;
+                    image.addEventListener("load", () => { image.hidden = false; });
+                    meta.prepend(image);
+                    blobFor(file).then((blob) => {
+                        if (!row.isConnected) return;
+                        file.preview ||= URL.createObjectURL(blob);
+                        image.src = file.preview;
+                    }).catch(() => {});
+                }
+                const actions = document.createElement("div");
+                actions.className = "receipt-file-actions";
+                const save = assetButton("Скачать", file);
+                save.addEventListener("click", async () => {
+                    save.disabled = true;
+                    try {
+                        const blob = await blobFor(file);
+                        const url = URL.createObjectURL(blob);
+                        const link = document.createElement("a");
+                        link.href = url;
+                        link.download = file.name;
+                        document.body.append(link);
+                        link.click();
+                        link.remove();
+                        setTimeout(() => URL.revokeObjectURL(url), 2000);
+                    } catch (error) {
+                        showError(error.message);
+                    } finally {
+                        save.disabled = false;
+                    }
                 });
-                row.append(title, remove);
+                actions.append(save);
+                if (editable) {
+                    const remove = assetButton("Удалить", file);
+                    remove.addEventListener("click", () => {
+                        if (file.preview) URL.revokeObjectURL(file.preview);
+                        files.splice(index, 1);
+                        showError("");
+                        redraw();
+                    });
+                    actions.append(remove);
+                }
+                row.append(meta, actions);
                 return row;
             }));
         }
 
-        input.addEventListener("change", () => {
-            const picked = [...input.files];
-            input.value = "";
+        function addFiles(picked) {
+            if (!picked.length) return;
             if (picked.some((file) => !file.size || !/\.(pdf|jpg|jpeg|png|webp|heic|heif)$/i.test(file.name)
-                    && !/^(application\/pdf|image\/(jpeg|png|webp|heic|heif))$/i.test(file.type))) {
+                    && file.type !== "application/pdf" && !imageType.test(file.type))) {
                 showError("Подойдут PDF, JPEG, PNG, WebP и HEIC.");
                 return;
             }
             const combined = [...files];
-            for (const file of picked) {
-                if (!combined.some((previous) => previous.name === file.name && previous.size === file.size
-                        && previous.lastModified === file.lastModified)) {
-                    combined.push(file);
+            for (const upload of picked) {
+                if (!combined.some(({ upload: previous }) => previous && previous.name === upload.name
+                        && previous.size === upload.size && previous.lastModified === upload.lastModified)) {
+                    combined.push({ name: upload.name, mime: upload.type, upload });
                 }
             }
-            if (combined.length > 6 || combined.reduce((total, file) => total + file.size, 0) > receiptLimit) {
+            if (combined.length > 6 || combined.reduce((total, file) => total + (file.upload?.size || 0), 0) > receiptLimit) {
                 showError("Можно приложить до 6 файлов размером до 10 МБ суммарно.");
                 return;
             }
             files.splice(0, files.length, ...combined);
             showError("");
             redraw();
-        });
-        return files;
+        }
+
+        if (editable) {
+            input.addEventListener("change", () => {
+                addFiles([...input.files]);
+                input.value = "";
+            });
+            document.addEventListener("paste", (event) => {
+                if (!slot.isConnected || slot.closest("[hidden]") || input.disabled) return;
+                const clipboard = event.clipboardData;
+                let images = [...(clipboard?.files ?? [])].filter((file) => imageType.test(file.type));
+                if (!images.length) {
+                    images = [...(clipboard?.items ?? [])].filter((item) => item.kind === "file" && imageType.test(item.type))
+                        .map((item) => item.getAsFile()).filter(Boolean);
+                }
+                if (!images.length) return;
+                event.preventDefault();
+                addFiles(images);
+            });
+            if (paste && typeof navigator.clipboard?.read === "function") {
+                paste.hidden = false;
+                paste.addEventListener("click", async () => {
+                    try {
+                        const images = [];
+                        for (const item of await navigator.clipboard.read()) {
+                            const mime = item.types.find((type) => imageType.test(type));
+                            if (!mime) continue;
+                            const blob = await item.getType(mime);
+                            images.push(new File([blob], "Чек из буфера." + mime.split("/")[1], { type: mime }));
+                        }
+                        if (!images.length) {
+                            showError("В буфере обмена нет фото.");
+                            return;
+                        }
+                        if (slot.isConnected && !input.disabled) addFiles(images);
+                    } catch {
+                        showError("Попробуйте вставить фото через Ctrl+V или ⌘V.");
+                    }
+                });
+            }
+        }
+        redraw();
+        return {
+            get length() { return files.length; },
+            get keep() { return files.filter((file) => file.index !== undefined).map((file) => file.index); },
+            get uploads() { return files.flatMap((file) => file.upload ? [file.upload] : []); },
+        };
     }
 
     async function receiptRequest(path, body, format = "json") {
@@ -844,38 +969,21 @@
                         amount: panel.elements.namedItem("amount").value.trim(),
                         paid_on: paidOn,
                     });
-                    await sendReceiptForm(panel, submit, showError, path, payload, files);
+                    await sendReceiptForm(panel, submit, showError, path, payload, files.uploads);
                 });
             } else {
-                const list = panel.querySelector("ul");
-                for (const [index, file] of summary.files.entries()) {
-                    const row = document.createElement("li");
-                    const name = document.createElement("span");
-                    name.textContent = file.name;
-                    const save = document.createElement("button");
-                    save.type = "button";
-                    save.textContent = "Скачать";
-                    save.addEventListener("click", async () => {
-                        save.disabled = true;
-                        showError("");
-                        try {
-                            const blob = await receiptRequest(path + "/" + index, undefined, "blob");
-                            const link = document.createElement("a");
-                            link.href = URL.createObjectURL(blob);
-                            link.download = file.name;
-                            document.body.append(link);
-                            link.click();
-                            link.remove();
-                            setTimeout(() => URL.revokeObjectURL(link.href), 2000);
-                        } catch (error) {
-                            showError(error.message);
-                        } finally {
-                            save.disabled = false;
-                        }
-                    });
-                    row.append(name, save);
-                    list.append(row);
+                const info = panel.querySelector(".receipt-summary");
+                for (const value of [
+                    [summary.amount, summary.date].filter(Boolean).join(" · "),
+                    summary.status, summary.purpose,
+                ].filter(Boolean)) {
+                    const line = document.createElement("p");
+                    line.textContent = value;
+                    info.append(line);
                 }
+                initReceiptFiles(panel.querySelector(".receipt-slot"), showError, {
+                    requestId: id, saved: summary.files, editable: false,
+                });
             }
         } catch (error) {
             showError(error.message);

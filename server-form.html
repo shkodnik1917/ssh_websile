@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
     <title>BRAIn Lab — доступы</title>
-    <link rel="stylesheet" href="access-form.css?v=recommenders-20261214">
+    <link rel="stylesheet" href="access-form.css?v=receipt-media-20261224">
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
 </head>
 <body>
@@ -349,7 +349,8 @@
                     <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,application/pdf,.heic,.heif" multiple>
                     <span>＋ Добавить фото или PDF</span>
                 </label>
-                <small class="section-hint">До 6 файлов, суммарно до 10 МБ. Закройте полные реквизиты карты.</small>
+                <button class="receipt-paste" type="button" hidden>Вставить фото</button>
+                <small class="section-hint receipt-upload-hint">Вставьте фото через Ctrl+V или ⌘V. До 6 файлов, суммарно до 10 МБ. Закройте полные реквизиты карты.</small>
                 <ul class="receipt-file-list" aria-live="polite"></ul>
             </fieldset>
         </template>
@@ -381,13 +382,14 @@
             <section class="form-section">
                 <div class="section-content field-wide">
                     <h2 class="receipt-product"></h2>
-                    <ul class="receipt-file-list"></ul>
+                    <div class="receipt-summary"></div>
+                    <div class="receipt-slot"></div>
                     <div class="form-error" role="alert" hidden></div>
                 </div>
             </section>
         </template>
     </main>
     <script src="access-form.js?v=recommenders-20261214"></script>
-    <script src="server-form.js?v=receipts-layout-20261224"></script>
+    <script src="server-form.js?v=receipt-media-20261224"></script>
 </body>
 </html>
