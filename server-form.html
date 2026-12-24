@@ -261,7 +261,7 @@
                                 <select name="currency" required>
                                     <option value="">Выберите</option>
                                     <option value="RUB">RUB</option>
-                                    <option value="USD">$</option>
+                                    <option value="USD">USD</option>
                                     <option value="EUR">EUR</option>
                                 </select>
                             </label>
@@ -292,7 +292,7 @@
                         </div>
                         <label class="field" id="subscription-date" hidden>
                             <span>Дата оплаты</span>
-                            <input type="date" name="paid_on" disabled>
+                            <input type="text" name="paid_on" inputmode="numeric" placeholder="ДД.ММ.ГГГГ" maxlength="10" autocomplete="off" disabled>
                         </label>
                         <div class="receipt-slot" id="subscription-receipts" hidden></div>
                         <div id="subscription-account" class="field-grid" hidden>
@@ -320,12 +320,13 @@
                             <select name="lead_id" required><option value="">Выберите рекомендателя</option></select>
                         </label>
                         <div id="subscription-budget" hidden>
+                            <p id="subscription-budget-count" class="section-hint"></p>
                             <div id="subscription-budget-picker"></div>
                             <div id="subscription-shares" hidden></div>
                             <p id="subscription-share-total" class="section-hint" aria-live="polite" hidden></p>
                             <label class="field" id="subscription-usd-field" hidden>
                                 <span>Сумма в долларах ($) по чеку или выписке</span>
-                                <input name="budget_usd" type="text" inputmode="decimal" maxlength="12" disabled placeholder="20.00">
+                                <input name="budget_usd" type="text" inputmode="decimal" maxlength="10" pattern="[0-9]{1,7}([.,][0-9]{1,2})?" disabled placeholder="20.00">
                                 <small>Эта сумма нужна для бюджета. Возврат учитывается в валюте оплаты.</small>
                             </label>
                         </div>
@@ -364,7 +365,7 @@
                             </label>
                             <label class="field">
                                 <span>Дата оплаты</span>
-                                <input name="paid_on" type="date" required>
+                                <input name="paid_on" type="text" inputmode="numeric" placeholder="ДД.ММ.ГГГГ" maxlength="10" autocomplete="off" required>
                             </label>
                         </div>
                         <div class="receipt-slot"></div>
@@ -387,6 +388,6 @@
         </template>
     </main>
     <script src="access-form.js?v=recommenders-20261214"></script>
-    <script src="server-form.js?v=api-self-budget-20261216"></script>
+    <script src="server-form.js?v=receipts-20261224"></script>
 </body>
 </html>
